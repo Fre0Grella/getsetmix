@@ -1,6 +1,33 @@
 # CHANGELOG
 
 
+## v1.25.0 (2026-11-28)
+
+### Features
+
+- **library**: A select button and finding filters
+  ([#111](https://github.com/Fre0Grella/getsetmix/pull/111),
+  [`e744c7a`](https://github.com/Fre0Grella/getsetmix/commit/e744c7aff92c8e2e990449988faae3d4f04d690f))
+
+Built from the approved design (library.md 4.5.1, 4.5.2):
+
+- A visible Select button starts selection mode, with a checkbox on every row; long press,
+  Ctrl/Shift-click and a checkbox over a hovered cover stay as shortcuts. The cover itself no longer
+  selects. - Select all is always in sight: beside the count when the list is narrowed, and in the
+  bar while selecting; it takes the whole view as a filter. - An artist filter that finds a name as
+  main artist, collaborator or featured (also in the title), and a Problems menu (no genre, year or
+  cover, all lowercase, feat. in the artist, promo text, same audio) that only filters. Both are
+  index columns filled by the rules' own checks, backfilled for older rows. - GET /api/library/ids
+  gives every id of a view; facets add artists and problems. - On a phone the filters and the sort
+  are one Filters sheet. - Set genre leaves the bar; it is part of Edit tags.
+
+Closes #107
+
+Claude-Session: https://claude.ai/code/session_01P6dL1ubJcR7rkeStcK3oqS
+
+Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
+
+
 ## v1.24.1 (2026-11-27)
 
 ### Bug Fixes
