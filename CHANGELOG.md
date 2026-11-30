@@ -1,6 +1,31 @@
 # CHANGELOG
 
 
+## v1.28.0 (2026-11-30)
+
+### Features
+
+- **library**: Conditions on a change
+  ([`9cf88cd`](https://github.com/Fre0Grella/getsetmix/commit/9cf88cd47157e4a0cfbef5aea590f498a0d8139a))
+
+Design 4.11, approved on 2026-11-30. Each change of Change fields may end with conditions ("...where
+  Artist contains Kito"), combined as all of or any of these. Changes run top to bottom and see what
+  the ones above did; up and down arrows reorder them.
+
+Server: a step takes an optional `when`, checked by rules.check_when and tested by rules.matches as
+  the step's turn comes. Cover steps go through run_steps too, so their conditions see the same
+  fields. At most 10 conditions per change and 20 changes per edit.
+
+A condition not written out yet holds its whole change back, so a change never reaches tracks it was
+  not meant for.
+
+Closes #114
+
+Claude-Session: https://claude.ai/code/session_01P6dL1ubJcR7rkeStcK3oqS
+
+Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
+
+
 ## v1.27.0 (2026-11-30)
 
 ### Features
