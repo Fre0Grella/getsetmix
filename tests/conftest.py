@@ -48,12 +48,23 @@ class Music:
         os.utime(self.path(rel), (when, when))
 
     def mp3(self, rel: str, seed: int = 0, age: float = SETTLED, **tags) -> Path:
-        """An MP3; `seed` changes its audio, `tags` (title, artist, ...) its ID3 tag."""
+        """An MP3; `seed` changes its audio, `tags` (title, artist, ...) its ID3 tag.
+
+        A tagged one is made whole in a staging folder and moved in at once:
+        written in place, it would sit in the library settled but untagged
+        until its tag is saved, and a library pass running then (the app's
+        first one starts in the background) would index it twice, one rev
+        more than the test expects."""
         data = (AUDIOHASH / "mp3" / "plain.mp3").read_bytes()
         data = data[:-4] + struct.pack(">I", seed)
-        path = self.write(rel, data, age)
-        if tags:
-            self.tag(rel, age=age, **tags)
+        if not tags:
+            return self.write(rel, data, age)
+        staging = Music(self.root.parent / "staging", self.clock)
+        staging.write(rel, data, age)
+        staging.tag(rel, age=age, **tags)
+        path = self.path(rel)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        os.replace(staging.path(rel), path)   # atomic, and the time stays as aged
         return path
 
     def tag(self, rel: str, age: float = SETTLED, **tags) -> None:
