@@ -326,8 +326,8 @@ Other types (`chore`, `docs`, `ci`, `refactor`, `test`, …) are valid and relea
 |---|---|---|
 | `ci.yml` | push to `main`, every PR | ruff lint, pytest suite (with ffmpeg), and a no-push Docker build as a PR safety net |
 | `commitlint.yml` | push to `main`, every PR | validates commit messages against Conventional Commits |
-| `docker-publish.yml` | push to `main` | builds the image for **linux/amd64 + linux/arm64** and pushes to **GHCR** as `latest`, `main`, and the commit SHA |
-| `release.yml` | push to `main` | **automated semantic versioning**: bumps the version from the commits, tags `vX.Y.Z`, creates the GitHub Release, builds **GetSetMix Setup** (Windows / macOS), the standalone executables (Windows / macOS / Linux, PyInstaller) and the immutable versioned images (`:1.2.3`, `:1.2`, `:1`) |
+| `docker-publish.yml` | green `ci.yml` run on `main`, weekly | builds the image for **linux/amd64 + linux/arm64** and pushes to **GHCR** as `latest`, `main`, and the commit SHA |
+| `release.yml` | green `ci.yml` run on `main` | **automated semantic versioning**: bumps the version from the commits, tags `vX.Y.Z`, creates the GitHub Release, builds **GetSetMix Setup** (Windows / macOS), the standalone executables (Windows / macOS / Linux, PyInstaller) and the immutable versioned images (`:1.2.3`, `:1.2`, `:1`) |
 | `pages.yml` | push to `main` touching `site/**` | deploys the landing + docs site in `site/` to **GitHub Pages** |
 | `companion.yml` | changes under `companion/`, `companion-v*` tags | tests the companion and Setup on Windows/macOS/Linux and builds GetSetMix Setup as a downloadable artifact (before a release, try it with `wizard --demo`: a real install needs the released app and image); when `companion/VERSION` names an unreleased version on `main`, builds Windows + universal macOS binaries and publishes the `companion-vX.Y.Z` release |
 
@@ -349,7 +349,9 @@ One-time setup after pushing to GitHub:
 
    Set `git_committer_email` in `release.yml` to a verified email on the account that owns the signing key so the bot's commits show as **Verified**.
 
-Releasing is automatic — just merge Conventional Commits to `main`:
+Releasing is automatic — just merge Conventional Commits to `main`. Both
+`release.yml` and `docker-publish.yml` wait for `ci.yml` to pass on the
+merged commit, so a commit whose tests fail on `main` never ships:
 
 ```text
 feat: …  →  semantic-release tags v1.1.0, publishes the GitHub Release with

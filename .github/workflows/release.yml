@@ -1,15 +1,21 @@
 name: Release
 
-# Automated semantic versioning. On every push to main, python-semantic-release
+# Automated semantic versioning. When CI ends green on main, python-semantic-release
 # reads the Conventional Commits since the last release and, when warranted,
 # bumps the version (fix -> patch, feat -> minor, breaking change -> major),
 # commits the bump, tags vX.Y.Z, and creates the GitHub Release. The downstream
 # jobs then build the standalone executables and the versioned container images
 # for that release — all in this one run, so no PAT / tag-trigger workarounds
 # are needed. The release commit carries [skip ci], so it doesn't re-trigger.
+#
+# It waits for CI: a commit whose tests fail on main is never released. When
+# several commits land close together, only the newest tested one releases
+# (scripts/newest-tested.sh), and that release carries them all.
 
 on:
-  push:
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
     branches: [main]
 
 permissions:
@@ -18,6 +24,11 @@ permissions:
 
 jobs:
   release:
+    # A green CI run of a push to main; a pull request from a fork's branch
+    # called main also matches the branch filter, hence the event check.
+    if: >-
+      github.event.workflow_run.conclusion == 'success' &&
+      github.event.workflow_run.event == 'push'
     runs-on: ubuntu-latest
     concurrency: release
     outputs:
@@ -27,10 +38,16 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
+          ref: main        # PSR releases a branch, not a detached commit
           fetch-depth: 0   # full history so PSR can read commits + previous tags
+
+      - name: Is this the newest tested commit?
+        id: tested
+        run: bash scripts/newest-tested.sh "${{ github.event.workflow_run.head_sha }}" >> "$GITHUB_OUTPUT"
 
       - name: Python Semantic Release
         id: psr
+        if: steps.tested.outputs.newest == 'true'
         uses: python-semantic-release/python-semantic-release@v9
         with:
           github_token: ${{ secrets.GITHUB_TOKEN }}
