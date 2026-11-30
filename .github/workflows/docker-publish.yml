@@ -4,6 +4,11 @@ name: Publish image
 # (:1.2.3, :1.2, :1) are built by the Release workflow on each semantic-release
 # tag — see .github/workflows/release.yml.
 #
+# Built when CI ends green on main, from the commit CI tested: Keel and
+# Watchtower follow :latest, so a commit whose tests fail must never reach it.
+# When several commits land close together, only the newest tested one is
+# built (scripts/newest-tested.sh).
+#
 # Also rebuilt weekly: YouTube keeps changing what yt-dlp has to do, and an
 # image that is a few months old starts failing downloads with HTTP 403. Each
 # build resolves the newest yt-dlp and passes it as a build arg, which busts
@@ -11,7 +16,9 @@ name: Publish image
 # reused forever).
 
 on:
-  push:
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
     branches: [main]
   schedule:
     - cron: "17 4 * * 1"   # Mondays, 04:17 UTC
@@ -23,21 +30,46 @@ env:
 
 jobs:
   publish:
+    # A green CI run of a push to main (see release.yml), or the weekly or
+    # manual rebuild of main.
+    if: >-
+      github.event_name != 'workflow_run' ||
+      (github.event.workflow_run.conclusion == 'success' &&
+       github.event.workflow_run.event == 'push')
     runs-on: ubuntu-latest
     permissions:
       contents: read
       packages: write
     steps:
       - uses: actions/checkout@v4
+        with:
+          # The commit CI tested; github.sha is main's tip in a workflow_run.
+          ref: ${{ github.event.workflow_run.head_sha || github.sha }}
+          fetch-depth: 0
+
+      - name: Is this the newest tested commit?
+        id: tested
+        run: |
+          if [ "$GITHUB_EVENT_NAME" = workflow_run ]; then
+            bash scripts/newest-tested.sh "$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+          else
+            echo "newest=true" >> "$GITHUB_OUTPUT"
+          fi
+          echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+          echo "short=$(git rev-parse --short=7 HEAD)" >> "$GITHUB_OUTPUT"
 
       - name: Resolve the newest yt-dlp
+        if: steps.tested.outputs.newest == 'true'
         id: ytdlp
         run: echo "version=$(curl -fsSL https://pypi.org/pypi/yt-dlp/json | jq -r .info.version)" >> "$GITHUB_OUTPUT"
 
-      - uses: docker/setup-qemu-action@v3
-      - uses: docker/setup-buildx-action@v3
+      - if: steps.tested.outputs.newest == 'true'
+        uses: docker/setup-qemu-action@v3
+      - if: steps.tested.outputs.newest == 'true'
+        uses: docker/setup-buildx-action@v3
 
       - name: Log in to GHCR
+        if: steps.tested.outputs.newest == 'true'
         uses: docker/login-action@v3
         with:
           registry: ${{ env.REGISTRY }}
@@ -45,17 +77,22 @@ jobs:
           password: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Extract tags & labels
+        if: steps.tested.outputs.newest == 'true'
         id: meta
         uses: docker/metadata-action@v5
         with:
           images: ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}
+          # Spelled out: the action reads github.sha, main's tip, not the
+          # commit checked out.
           tags: |
-            # main -> :latest and :main
-            type=raw,value=latest,enable={{is_default_branch}}
-            type=ref,event=branch
-            type=sha
+            type=raw,value=latest
+            type=raw,value=main
+            type=raw,value=sha-${{ steps.tested.outputs.short }}
+          labels: |
+            org.opencontainers.image.revision=${{ steps.tested.outputs.sha }}
 
       - name: Build & push (amd64 + arm64)
+        if: steps.tested.outputs.newest == 'true'
         uses: docker/build-push-action@v6
         with:
           context: .
