@@ -93,7 +93,8 @@ def test_settings_ask_before_dropping_a_change_and_back_asks_too(open_tab):
     panel = tab.page.locator("#settingsModal")
     template = tab.page.locator("#setTemplate")
     expect(template).not_to_have_value("")
-    template.fill(template.input_value() + " x")
+    saved = template.input_value()
+    template.fill(saved + " x")
     tab.page.go_back()                         # the phone's Back asks as well
     expect(tab.page.locator("#confirmText")).to_have_text("Discard your changes?")
     tab.page.locator("#confirmNo").click()
@@ -102,8 +103,8 @@ def test_settings_ask_before_dropping_a_change_and_back_asks_too(open_tab):
     tab.page.locator("#confirmYes").click()
     expect(panel).to_be_hidden()
     tab.page.locator("#btnSettings").click()   # opened again: the saved value
-    expect(template).not_to_have_value("")
-    assert not template.input_value().endswith(" x")
+    expect(template).to_have_value(saved)
+    expect(tab.page.locator("#btnSaveSettings")).to_be_enabled()   # filled in from the server
     tab.page.go_back()                         # unchanged: no question
     expect(panel).to_be_hidden()
     expect(tab.page.locator("#confirmModal")).to_be_hidden()
