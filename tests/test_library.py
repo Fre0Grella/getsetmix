@@ -371,12 +371,31 @@ def test_passes_never_overlap(lib, music, monkeypatch):
 
 def test_a_damaged_file_is_listed_with_a_fallback_id(lib, music):
     music.fixture("broken.wav", "fallback/truncated.wav")
-    music.fixture("song.ogg", "fallback/vorbis.ogg")
     lib.reconcile()
     items = by_path(lib)
     assert items["broken.wav"]["audio_id"].startswith("f1_")
     assert items["broken.wav"]["editable"] is False
-    assert items["song.ogg"]["format"] == "ogg"
+
+
+def test_ogg_and_opus_are_left_out_and_rows_from_before_go_without_the_guard(lib, music, monkeypatch):
+    """Rekordbox cannot import them (design decision 16): not indexed, and the
+    rows an older version made go at once, even when they are most of the
+    library, which as vanished files would trip the mass-delete guard."""
+    from app import library, link
+    for n in range(12):
+        music.fixture(f"old/{n}.ogg", "fallback/vorbis.ogg")
+    music.mp3("a.mp3", seed=1)
+    wider = link.AUDIO_EXTS | {".ogg"}
+    monkeypatch.setattr(link, "AUDIO_EXTS", wider)      # an older version took them
+    monkeypatch.setattr(library, "AUDIO_EXTS", wider)
+    lib.reconcile()
+    assert len(by_path(lib)) == 13
+    monkeypatch.undo()
+    music.fixture("new.opus", "fallback/opus.opus")
+    out = lib.reconcile()
+    assert set(by_path(lib)) == {"a.mp3"}
+    assert out["gone"] == 12 and out["missing"] == 0
+    assert lib.status()["unavailable"] is False
 
 
 def test_files_with_the_same_audio_point_at_each_other(lib, music):

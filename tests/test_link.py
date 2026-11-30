@@ -142,15 +142,17 @@ def test_the_old_fields_are_what_protocol_1_serves(lib, music):
     lib.reconcile()
     old = sorted((f["path"], f["size"], f["mtime"]) for f in link.list_files(music.root))
     new = sorted(tuple(f[k] for k in OLD_FIELDS) for f in lib.link_listing()["files"])
-    assert new == old and len(new) == 4
+    assert new == old and len(new) == 3   # the Ogg file is not served
 
 
-def test_files_rekordbox_cannot_import_are_still_listed(lib, music):
+def test_files_rekordbox_cannot_import_are_never_offered(lib, music):
+    from app import link
     music.fixture("x.ogg", "fallback/vorbis.ogg")
     music.fixture("y.opus", "fallback/opus.opus")
     music.mp3("z.mp3", seed=1)
     lib.reconcile()
-    assert set(listed(lib)) == {"x.ogg", "y.opus", "z.mp3"}
+    assert set(listed(lib)) == {"z.mp3"}
+    assert link.resolve(music.root, "x.ogg") is None
 
 
 def test_a_tag_edit_outside_makes_the_file_newer(lib, music):
@@ -325,15 +327,17 @@ def link2(tmp_path, monkeypatch, music):
 
 def test_the_endpoint_serves_protocol_2_once_indexed(link2, music):
     music.mp3("a.mp3", seed=1)
-    music.fixture("b.ogg", "fallback/vorbis.ogg")
+    music.fixture("b.wav", "fallback/truncated.wav")    # a damaged file: the fallback id
+    music.fixture("c.ogg", "fallback/vorbis.ogg")       # Rekordbox cannot import it: never offered
     index_now()
     body = files(link2)
     assert body["protocol"] == 2 and body["version"]
-    assert [f["path"] for f in body["files"]] == ["a.mp3", "b.ogg"]
+    assert [f["path"] for f in body["files"]] == ["a.mp3", "b.wav"]
     assert all(f["id"] and f["rev"] for f in body["files"])
     assert body["removed"] == []
-    r = link2.get("/api/link/file", params={"path": "b.ogg"}, headers=AUTH)
-    assert r.status_code == 200 and r.content == music.path("b.ogg").read_bytes()
+    r = link2.get("/api/link/file", params={"path": "b.wav"}, headers=AUTH)
+    assert r.status_code == 200 and r.content == music.path("b.wav").read_bytes()
+    assert link2.get("/api/link/file", params={"path": "c.ogg"}, headers=AUTH).status_code == 404
 
 
 def test_protocol_1_until_the_first_index_is_complete(tmp_path, monkeypatch, music):

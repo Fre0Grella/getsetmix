@@ -26,7 +26,7 @@ router = APIRouter(prefix="/api/library")
 CHUNK = 256 * 1024
 AUDIO_TYPES = {".mp3": "audio/mpeg", ".flac": "audio/flac", ".m4a": "audio/mp4",
                ".aac": "audio/aac", ".wav": "audio/wav", ".aif": "audio/aiff",
-               ".aiff": "audio/aiff", ".ogg": "audio/ogg", ".opus": "audio/ogg"}
+               ".aiff": "audio/aiff"}
 RANGE = re.compile(r"^bytes=(\d*)-(\d*)$")
 
 

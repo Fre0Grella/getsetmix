@@ -417,6 +417,11 @@ class Library:
             # The first index of an existing library: a file is dated by its own
             # time, so sorting by "added" means something. Later, by when it is seen.
             first = self._meta(conn, "indexed") is None
+        # Rows of a format the library no longer takes (Ogg, Opus: decision 16)
+        # go at once, outside the guard: they did not vanish from the disk.
+        dropped = [r for r in rows.values() if not served(r["path"])]
+        for r in dropped:
+            del rows[r["path"]]
         library_size = sum(1 for r in rows.values() if r["state"] == "present")
 
         work: list[tuple[str, int, int]] = []
@@ -442,6 +447,11 @@ class Library:
         self._read_and_apply(root, now, work, rows, candidates, moved, first, summary)
 
         with self.db.transaction() as conn:
+            for row in dropped:
+                conn.execute(
+                    "UPDATE library_files SET state = 'gone', state_changed_at = ?, rev = ? "
+                    "WHERE id = ?", (dbmod.iso(now), self._next_rev(conn), row["id"]))
+                summary["gone"] += 1
             for row in back:
                 conn.execute(
                     "UPDATE library_files SET state = 'present', state_changed_at = ?, rev = ? "
