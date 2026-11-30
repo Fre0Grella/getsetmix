@@ -376,8 +376,19 @@ body.lib-selecting #libSearchForm { display: none; }
 }
 .ed-sentence { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; min-width: 0; }
 .ed-w { color: var(--text-2); font-size: .9rem; }
-.ed-remove { width: 36px; height: 36px; }
-.ed-remove svg { width: 18px; height: 18px; }
+.ed-row-acts { display: flex; align-items: center; }
+.ed-row-acts .icon-btn, .ed-cremove { width: 34px; height: 36px; font-size: 1rem; }
+.ed-row-acts .icon-btn:disabled { opacity: .3; cursor: default; }
+.ed-row-acts svg, .ed-cremove svg { width: 18px; height: 18px; }
+/* Its conditions, under the change: *where*, then one line per condition. */
+.ed-when { grid-column: 1 / -1; display: flex; flex-direction: column; gap: 6px; }
+.ed-when.has-conds { margin-left: 4px; padding-left: 12px; border-left: 2px solid var(--accent-wash); }
+.ed-when-head { display: flex; align-items: center; gap: 8px; }
+.ed-when-head .ed-select { width: auto; font-size: .95rem; }
+.ed-cond { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: start; gap: 4px 6px; }
+.ed-cond .ed-select { width: auto; flex: 0 1 auto; font-size: .95rem; }
+.ed-cond .ed-in { width: auto; flex: 1 1 8rem; font-size: .95rem; }
+.ed-when .ed-link { padding: 2px 0; font-size: .9rem; }
 .ed-select, .ed-in {
   height: 40px; min-width: 0; padding: 0 12px; border: 1px solid transparent; border-radius: 10px;
   background: var(--field); color: var(--text); font: inherit;
@@ -426,10 +437,18 @@ body.lib-selecting #libSearchForm { display: none; }
 .ed-live-first:empty { display: none; }
 .ed-live-first li { display: flex; flex-direction: column; min-width: 0; }
 .ed-live-file { color: var(--text-3); font-size: .78rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-/* A phone keeps the summary short: the count and one change; step 2 has them all. */
+/* A phone keeps the summary short: the count and one change; step 2 has them all.
+   A change's ↑ ↓ ✕ sit on a bar of their own, so the sentence has the width;
+   a condition's two menus share a line and its value takes the next. */
 @media (max-width: 720px) {
   .ed-live { padding: 10px 12px; }
   .ed-live-first li:nth-child(n+2) { display: none; }
+  .ed-s { grid-template-columns: minmax(0, 1fr); padding: 6px 10px 10px; }
+  .ed-row-acts { order: -1; justify-self: end; margin-bottom: -4px; }
+  .ed-sentence .ed-select { flex: 1 1 auto; }
+  .ed-when.has-conds { margin-left: 0; padding-left: 8px; }
+  .ed-cond .ed-select { flex: 1 1 6rem; }
+  .ed-cond .ed-in { flex-basis: 100%; }
 }
 .ed-preview { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
 .ed-preview.hidden, .ed-result.hidden { display: none; }

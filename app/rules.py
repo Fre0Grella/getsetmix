@@ -44,6 +44,7 @@ class StepsResult:
     fields: Fields
     by: dict[str, list[dict]] = field(default_factory=dict)
     warnings: list[Warning_] = field(default_factory=list)
+    covers: list[int] = field(default_factory=list)   # cover steps whose conditions held, by index
 
 
 # ---------------------------------------------------------------- tidy pass
@@ -825,6 +826,66 @@ OPS = {
     "replace": TEXT_FIELDS,
 }
 MATCHES = ("text", "word")
+COVER_OPS = ("set_cover", "clear_cover")   # run by the edit itself; here only their conditions
+
+# ------------------------------------------------- conditions on a step (4.11)
+# A field operation or a cover step may carry `when`: `{"match": "all" | "any",
+# "if": [{"field", "test", "value"?}, ...]}`. The step runs on a track only
+# where its conditions hold, tested against the fields as the steps above left
+# them. Text is compared without case and without the spaces at its ends.
+TEXT_TESTS = ("contains", "not_contains", "is", "is_not", "starts", "ends", "empty", "not_empty")
+YEAR_TESTS = ("is", "before", "after", "empty", "not_empty")
+VALUELESS = ("empty", "not_empty")
+WHEN_MATCHES = ("all", "any")
+MAX_CONDITIONS = 10
+
+
+def check_when(when) -> None:
+    """Raises RuleError naming what is wrong with a step's `when`."""
+    if not isinstance(when, dict) or set(when) != {"match", "if"} or when["match"] not in WHEN_MATCHES:
+        raise RuleError('when is {"match": "all" or "any", "if": [conditions]}')
+    conds = when["if"]
+    if not isinstance(conds, list) or not 1 <= len(conds) <= MAX_CONDITIONS:
+        raise RuleError(f"when: 1 to {MAX_CONDITIONS} conditions")
+    for i, c in enumerate(conds):
+        f = c.get("field") if isinstance(c, dict) else None
+        if f not in OP_FIELDS:
+            raise RuleError(f"condition {i}: field is one of {', '.join(OP_FIELDS)}")
+        tests = YEAR_TESTS if f == "year" else TEXT_TESTS
+        test = c.get("test")
+        if test not in tests:
+            raise RuleError(f"condition {i}: test on {f} is one of {', '.join(tests)}")
+        if test in VALUELESS:
+            if "value" in c:
+                raise RuleError(f"condition {i}: {test} takes no value")
+            continue
+        value = c.get("value")
+        if f == "year" and (not isinstance(value, int) or isinstance(value, bool)):
+            raise RuleError(f"condition {i}: the year is an integer")
+        if f != "year" and (not isinstance(value, str) or not value.strip()):
+            raise RuleError(f"condition {i}: the value is text, not empty")
+
+
+def _holds(c: dict, fields: Fields) -> bool:
+    test, have = c["test"], fields.get(c["field"])
+    if c["field"] == "year":
+        if test in VALUELESS:
+            return (have is None) == (test == "empty")
+        if have is None:
+            return False
+        return {"is": have == c["value"], "before": have < c["value"], "after": have > c["value"]}[test]
+    text = (have or "").strip().casefold()
+    if test in VALUELESS:
+        return (not text) == (test == "empty")
+    want = c["value"].strip().casefold()
+    return {"contains": want in text, "not_contains": want not in text, "is": text == want,
+            "is_not": text != want, "starts": text.startswith(want), "ends": text.endswith(want)}[test]
+
+
+def matches(when: dict, fields: Fields) -> bool:
+    """Whether a checked `when` holds for these fields."""
+    found = (_holds(c, fields) for c in when["if"])
+    return all(found) if when["match"] == "all" else any(found)
 
 
 def _text(step: dict, key: str, op: str, empty: bool = True) -> str:
@@ -887,12 +948,25 @@ def run_steps(fields: Fields, steps: list[dict]) -> StepsResult:
 
     `by` says, per field, which steps changed it (`{"step", "rule"}` or
     `{"step", "op"}`); `warnings` carries what the rules flagged (each with
-    the step and rule that raised it).
+    the step and rule that raised it). A step with `when` runs only where its
+    conditions hold; `covers` lists the cover steps that would run, which
+    the edit carries out itself.
     """
     current = dict(fields)
     by: dict[str, list[dict]] = {}
     warnings: list[Warning_] = []
+    covers: list[int] = []
     for i, step in enumerate(steps):
+        when = step.get("when") if isinstance(step, dict) else None
+        if when is not None:
+            if "rule" in step:
+                raise RuleError(f"step {i}: a rule takes no conditions")
+            check_when(when)
+            if not matches(when, current):
+                continue
+        if isinstance(step, dict) and step.get("op") in COVER_OPS:
+            covers.append(i)
+            continue
         if isinstance(step, dict) and "op" in step:
             out = run_op(step, current)
             for k in out:
@@ -907,4 +981,4 @@ def run_steps(fields: Fields, steps: list[dict]) -> StepsResult:
             by.setdefault(k, []).append({"step": i, "rule": step["rule"]})
         warnings.extend({**w, "step": i} for w in res.warnings)
         current = res.fields
-    return StepsResult(current, by, warnings)
+    return StepsResult(current, by, warnings, covers)

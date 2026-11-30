@@ -53,6 +53,16 @@ def test_a_new_cover_for_a_selection_and_its_undo(ed, music, shelf, rich_mp3):  
     assert set(states(ed, out["id"]).values()) == {"undone"}
 
 
+def test_a_cover_step_with_a_condition_covers_only_the_matching_tracks(ed, shelf):
+    source = ed.keep_image(png())["source"]
+    out = preview(ed, [shelf["Night Drive.mp3"], shelf["plain.mp3"]], [
+        {"op": "set_cover", "source": source,
+         "when": {"match": "all", "if": [{"field": "title", "test": "contains", "value": "(2019)"}]}}])
+    assert out["counts"]["by_field"] == {"cover": 1}
+    [change] = ed.changes(out["id"])["items"]
+    assert change["file_id"] == shelf["plain.mp3"]
+
+
 def test_a_cover_and_tags_go_in_one_write(ed, lib, shelf):
     source = ed.keep_image(JPEG)["source"]
     rev = lib.rev()
