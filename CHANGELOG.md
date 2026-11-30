@@ -1,6 +1,29 @@
 # CHANGELOG
 
 
+## v1.26.0 (2026-11-30)
+
+### Features
+
+- **library**: One three-step edit dialog
+  ([`30d8970`](https://github.com/Fre0Grella/getsetmix/commit/30d8970c55079a9b9900d38b803be37fd5cf08a3))
+
+Edit tags is now one dialog on every screen (design 4.10): 1 What, 2 Check, 3 Done. Step 1 offers
+  Clean up first, with each cleanup as a card and its rules behind Customise, or Change fields,
+  written as sentences (Set, Replace, Add before/after, Clear) with what the tracks hold now under
+  each. A live summary, a dry run that stores nothing, follows the sentences half a second after the
+  last change.
+
+Server: POST /api/library/edits takes "dry": true; GET /api/library/facets takes ids, or values=true
+  and the list's filter.
+
+Closes #108
+
+Claude-Session: https://claude.ai/code/session_01P6dL1ubJcR7rkeStcK3oqS
+
+Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
+
+
 ## v1.25.0 (2026-11-28)
 
 ### Features
