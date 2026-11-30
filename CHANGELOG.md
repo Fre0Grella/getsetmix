@@ -1,6 +1,41 @@
 # CHANGELOG
 
 
+## v1.29.0 (2026-11-30)
+
+### Features
+
+- **library**: Leave out ogg and opus files
+  ([`2ea38c2`](https://github.com/Fre0Grella/getsetmix/commit/2ea38c2465693ee3a8baafdd124e2471bc948c9c))
+
+Rekordbox cannot import Ogg or Opus, so the library no longer takes them (library design, decision
+  16, changed on 2026-11-30): they are not indexed or listed, and no computer is offered them, where
+  before each companion downloaded them only to skip them. Rows of such files indexed before go at
+  once on the next pass, outside the mass-delete guard, since they did not vanish from the disk.
+
+Issue #42 (more editable formats) is dropped: M4A and AIFF stay read-only, and the Ogg and Opus hash
+  is not wanted.
+
+Claude-Session: https://claude.ai/code/session_01P6dL1ubJcR7rkeStcK3oqS
+
+Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
+
+### Testing
+
+- Write tagged test files in one go
+  ([`9ba5598`](https://github.com/Fre0Grella/getsetmix/commit/9ba5598a06c3059ad1a1908e96f82a744284e14e))
+
+music.mp3() wrote the audio, aged it, then saved the ID3 tag over it. Between the two the file sat
+  in the library settled but untagged, and the app's first library pass, which starts in the
+  background while a test is already writing its files, could index it there and then see it change:
+  one rev more than the test expects (test_status and test_an_item_has_the_shape_of_the_design, "6
+  == 5" on CI). A tagged file is now made whole in a staging folder and moved in at once.
+
+Claude-Session: https://claude.ai/code/session_01P6dL1ubJcR7rkeStcK3oqS
+
+Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
+
+
 ## v1.28.0 (2026-11-30)
 
 ### Features
