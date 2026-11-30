@@ -15,7 +15,9 @@ from pathlib import Path
 from .auth import bearer_token
 from .config import DATA_DIR, LINK_TOKEN
 
-AUDIO_EXTS = {".mp3", ".flac", ".m4a", ".aac", ".aif", ".aiff", ".wav", ".ogg", ".opus"}
+# What Rekordbox can import. Ogg and Opus are left out of the library: not
+# indexed, never offered (library design, decision 16).
+AUDIO_EXTS = {".mp3", ".flac", ".m4a", ".aac", ".aif", ".aiff", ".wav"}
 TOKENS_FILE = DATA_DIR / "link-tokens"
 
 

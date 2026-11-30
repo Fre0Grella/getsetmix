@@ -67,8 +67,8 @@ Checked against the code on 2026-11-13.
 | `/api/link/files` walks the disk on every request and returns `path`, `size`, `mtime` per file. Names starting with `.` or `~`, or ending in `.part` or `.tmp`, are skipped, folders included. | `app/link.py` |
 | The worker tags a download in the temp folder and then moves it into the library root (since [#33](https://github.com/Fre0Grella/getsetmix/pull/33)). Nothing records the file in a table that outlives *Clear finished rows*. | `app/worker.py`, `_process` |
 | The tagger writes MP3 (ID3v2.4) and FLAC only, always rewrites title, artist and comment, and is only ever called on a fresh download. | `app/tagger.py` |
-| The link serves nine extensions: mp3, flac, m4a, aac, aif, aiff, wav, ogg, opus. | `app/link.py` |
-| The companion imports seven of them. Ogg and Opus files are downloaded and then ignored, because Rekordbox cannot import them. | `companion/internal/audio/probe.go` |
+| The link serves seven extensions: mp3, flac, m4a, aac, aif, aiff, wav. Ogg and Opus are left out of the library ([decision 16](#6-decisions-and-open-questions)). | `app/link.py` |
+| The companion imports all seven. Its probe still skips an Ogg or Opus file, should an older server offer one, because Rekordbox cannot import them. | `companion/internal/audio/probe.go` |
 | `fetched.json` maps a server path to the time it was fetched. A path in it is never fetched again. | `companion/internal/fetch` |
 | `state.json` maps a local path key to the time the importer handled it. | `companion/internal/config` |
 | The importer only inserts rows. It skips a file whose path is already in the collection. | `companion/internal/library/import.go` |
@@ -299,12 +299,12 @@ as described here. Bulk delete and restore stay in this module either way.
 | AIFF | yes | ID3 chunk | no, read-only | yes |
 | WAV | yes | ID3 chunk, where present | no, read-only | yes |
 | AAC (raw) | yes | none | no | yes |
-| Ogg, Opus | yes | Vorbis comments | no, read-only | yes |
+| Ogg, Opus | no: left out of the library ([decision 16](#6-decisions-and-open-questions)) | | | |
 
 The worker only produces MP3 and FLAC, so everything GetSetMix downloaded is
 editable. The read-only formats are files the DJ put in the library by other
-means. mutagen can write M4A and AIFF; adding them is a later slice, once
-their audio hash is covered by fixtures.
+means. mutagen can write M4A and AIFF; adding them was dropped on 2026-11-30
+([#42](https://github.com/Fre0Grella/getsetmix/issues/42)), so they stay read-only.
 
 What an edit writes, per field:
 
@@ -369,10 +369,8 @@ ignore what they don't know.
 
 `GET /api/link/file?path=` is unchanged.
 
-A companion does not download a file Rekordbox cannot import
-(Ogg and Opus today), and its `status` says how many it skipped and why.
-The server keeps listing them, so the Library view stays complete
-([#31](https://github.com/Fre0Grella/getsetmix/issues/31)).
+Ogg and Opus files, which Rekordbox cannot import, are not in the library
+([decision 16](#6-decisions-and-open-questions)), so the server never offers them and no companion downloads them.
 
 **Compatibility.**
 
@@ -542,7 +540,7 @@ container below. Nothing else is mixed in.
 | **WAV** | The payload of the `fmt ` chunk, then the payload of the `data` chunk. |
 | **AIFF** | The payload of the `COMM` chunk, then the payload of the `SSND` chunk. |
 | **MP4 / M4A** | The payload of every top-level `mdat` atom, in file order. |
-| **Ogg, Opus** | The packets of the stream, without the comment packet. Specified here, built later. |
+| **Ogg, Opus** | None: left out of the library ([decision 16](#6-decisions-and-open-questions)). |
 
 The rules, exact enough to implement twice:
 
@@ -589,14 +587,10 @@ the companion's probe does today. Hash the payload of each `mdat`. Tags live
 under `moov`; a tag edit can move `mdat` in the file and rewrite the chunk
 offsets in `moov`, but the bytes inside `mdat` stay the same.
 
-**Ogg and Opus.** Raw pages cannot be hashed: a comment edit renumbers the
-pages that follow and changes their checksums. The rule is to rebuild the
-packets from the pages of the first stream and hash every packet except the
-second, which is the comment packet in both Vorbis and Opus. A chained file
-gets the fallback id. This is not built in the first version.
-Rekordbox cannot import these files, the worker never produces them, and
-they are read-only in the Library view, so the fallback id serves them until
-they matter.
+**Ogg and Opus.** Not hashed: Rekordbox cannot import these files and the
+worker never produces them, so they are left out of the library
+([decision 16](#6-decisions-and-open-questions)). The rule specified before that decision (rebuild the
+packets of the first stream, hash all but the comment packet) is not wanted.
 
 **Anything else, and anything damaged.** A file that does not parse by its
 rule gets the fallback id, `f1_` over the whole file. Nothing is guessed.
@@ -1681,7 +1675,7 @@ by one; the rest were accepted as proposed.
 | 4 | Where the trash lives | inside the library root, `<library>/.trash/`. A library synced by Nextcloud or Syncthing carries it along when hidden files are synced. |
 | 5 | Exact duplicates (same audio, two files) | two rows, flagged in the view; a computer fetches one |
 | 6 | Id format | `a1_` plus 128 bits of SHA-256 in hex; `f1_` for the fallback |
-| 7 | Ogg and Opus hashing | specified, not built in the first version; fallback id until then |
+| 7 | Ogg and Opus hashing | not wanted: the files are left out of the library (decision 16, 2026-11-30) |
 | 8 | FLAC: hash the frame bytes, or use the MD5 in STREAMINFO | the frame bytes |
 | 9 | How often to reconcile | every 5 minutes, plus the triggers in 4.1 |
 | 10 | How long tombstones are kept | for good |
@@ -1690,7 +1684,7 @@ by one; the rest were accepted as proposed.
 | 13 | Search | a folded `search` column matched with `LIKE`; SQLite full-text search if it proves too slow |
 | 14 | Editing M4A and AIFF | a later slice |
 | 15 | *Delete the local file too*: where the local file goes | the system's recycle bin, not a hard delete |
-| 16 | Files Rekordbox cannot import (Ogg, Opus) | the companion skips them and says so; the server keeps listing them ([3.5](#35-link-protocol-2), [#31](https://github.com/Fre0Grella/getsetmix/issues/31)). Decided after approval, on 2026-11-14. |
+| 16 | Files Rekordbox cannot import (Ogg, Opus) | **left out of the library**: not indexed, not listed, never offered to a computer; rows of such files indexed before become `gone` on the next pass, outside the guard of decision 2. Decided by the maintainer on 2026-11-30, since Rekordbox cannot import them; it replaces the decision of 2026-11-14 (the companion downloaded and skipped them, the server listed them, [#31](https://github.com/Fre0Grella/getsetmix/issues/31)). |
 
 Added on approval, from what the batch editing module needs
 ([its section 3.7](batch-editing.md#37-what-this-module-needs-from-the-library-module)):
@@ -1782,5 +1776,6 @@ Each slice is an issue under
    player, cover edit, duplicate markers.
 7. **Local mode and synced folders.** The "handled file is gone" rule, the
    `423` path, Setup's wording.
-8. **More formats.** M4A and AIFF editing; the Ogg and Opus hash, if
-   wanted.
+8. **More formats.** Dropped on 2026-11-30
+   ([#42](https://github.com/Fre0Grella/getsetmix/issues/42)): M4A and AIFF
+   stay read-only, Ogg and Opus are left out (decision 16).
