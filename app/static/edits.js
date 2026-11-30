@@ -32,6 +32,12 @@ Object.assign(STR.en, {
   edValuePh: "New value", edFind: "Text to find", edWithPh: "New text", edAddPh: "Text to add",
   edWord: "Whole words", edCase: "Match case",
   edAddRow: "+ Add a change", edRemoveRow: "Remove this change",
+  edAddCond: "+ Add a condition", edRemoveCond: "Remove this condition", edWhen: "where",
+  edMatchWord: "Which conditions", edMatch: { all: "all of these", any: "any of these" },
+  edTestWord: "How to compare",
+  edTest: { contains: "contains", not_contains: "doesn't contain", is: "is", is_not: "isn't",
+    starts: "starts with", ends: "ends with", empty: "is empty", not_empty: "isn't empty",
+    before: "before", after: "after" },
   edNow: "Now:", edEmpty: "empty", edMoreValues: (n) => plural(n, "1 more", "{n} more"),
   edCover: "Cover", edCoverPick: "Choose an image", edUploading: "Sending the image…",
   edCoverNew: "new image", edCoverNone: "no cover", edCoverHad: "its cover",
@@ -80,6 +86,12 @@ Object.assign(STR.it, {
   edValuePh: "Nuovo valore", edFind: "Testo da trovare", edWithPh: "Nuovo testo", edAddPh: "Testo da aggiungere",
   edWord: "Parole intere", edCase: "Maiuscole uguali",
   edAddRow: "+ Aggiungi una modifica", edRemoveRow: "Togli questa modifica",
+  edAddCond: "+ Aggiungi una condizione", edRemoveCond: "Togli questa condizione", edWhen: "dove",
+  edMatchWord: "Quali condizioni", edMatch: { all: "valgono tutte queste", any: "vale almeno una di queste" },
+  edTestWord: "Come confrontare",
+  edTest: { contains: "contiene", not_contains: "non contiene", is: "è", is_not: "non è",
+    starts: "inizia con", ends: "finisce con", empty: "è vuoto", not_empty: "non è vuoto",
+    before: "prima del", after: "dopo il" },
   edNow: "Ora:", edEmpty: "vuoto", edMoreValues: (n) => plural(n, "un altro", "altri {n}"),
   edCover: "Copertina", edCoverPick: "Scegli un'immagine", edUploading: "Invio dell'immagine…",
   edCoverNew: "nuova immagine", edCoverNone: "nessuna copertina", edCoverHad: "la sua copertina",
@@ -130,6 +142,13 @@ const TEXT = ["title", "artist", "album", "genre", "comment"];
 const VERB_FIELDS = { set: [...FIELDS, "cover"], replace: TEXT, add: TEXT,
   clear: ["album", "genre", "year", "comment", "cover"] };
 const VERBS = ["set", "replace", "add", "clear"];
+// Conditions on a change (design 4.11): the comparisons each field takes, as
+// the server's rules.py checks them; at most 10 per change and 20 changes.
+const TEXT_TESTS = ["contains", "not_contains", "is", "is_not", "starts", "ends", "empty", "not_empty"];
+const YEAR_TESTS = ["is", "before", "after", "empty", "not_empty"];
+const VALUELESS = ["empty", "not_empty"];
+const MAX_CONDS = 10;
+const MAX_ROWS = 20;
 
 const modal = $("#edModal");
 const Ed = { sel: null, count: 0, mode: "", rows: [], held: null, row: 0, seq: 0, gen: 0, liveTimer: null,
@@ -206,7 +225,12 @@ $("#edCleanup").addEventListener("cleanup-change", () => { if (Ed.mode === "clea
 function edNewRow() {
   Ed.row += 1;
   return { id: Ed.row, verb: "set", field: "genre", value: "", find: "", with: "", word: false, kase: false,
-    where: "after", source: null, fileName: "", uploading: false };
+    where: "after", source: null, fileName: "", uploading: false, match: "all", conds: [] };
+}
+
+function edNewCond() {
+  Ed.row += 1;   // one counter: a condition's id never meets a row's
+  return { id: Ed.row, field: "artist", test: "contains", value: "" };
 }
 
 function edAddRow() {
@@ -216,6 +240,7 @@ function edAddRow() {
 }
 
 const edRowOf = (el) => Ed.rows.find((r) => r.id === Number(el.closest(".ed-s").dataset.row));
+const edCondOf = (r, el) => r.conds.find((c) => c.id === Number(el.closest(".ed-cond").dataset.cond));
 
 function edInput(cls, value, ph, extra = "") {
   return `<input class="ed-in ${cls}" type="text" spellcheck="false" value="${esc(value)}" placeholder="${esc(ph)}" aria-label="${esc(ph)}"${extra} />`;
@@ -248,17 +273,46 @@ function edRowHtml(r) {
   } else {
     body = `${verb}${field}`;
   }
+  const i = Ed.rows.indexOf(r);
+  const btn = (cls, label, icon, off) => `<button type="button" class="icon-btn ${cls}" aria-label="${esc(label)}" title="${esc(label)}"${off ? " disabled" : ""}>${icon}</button>`;
   return `<div class="ed-s" data-row="${r.id}" data-verb="${r.verb}">
     <div class="ed-sentence">${body}</div>
-    <button type="button" class="icon-btn ed-remove" aria-label="${esc(T.edRemoveRow)}" title="${esc(T.edRemoveRow)}"><svg viewBox="0 0 24 24"><use href="#i-close" /></svg></button>
+    <div class="ed-row-acts">${btn("ed-up", T.edUp, "↑", i === 0)}${btn("ed-down", T.edDown, "↓", i === Ed.rows.length - 1)}${btn("ed-remove", T.edRemoveRow, '<svg viewBox="0 0 24 24"><use href="#i-close" /></svg>', false)}</div>
     ${edNowHtml(r)}
+    ${edWhenHtml(r)}
+  </div>`;
+}
+
+// The change's conditions: *where*, then all or any once there are two.
+function edWhenHtml(r) {
+  const n = r.conds.length;
+  const head = n ? `<div class="ed-when-head"><span class="ed-w">${esc(T.edWhen)}</span>${n > 1
+    ? edSelect("ed-match", T.edMatchWord, [["all", T.edMatch.all], ["any", T.edMatch.any]], r.match) : ""}</div>` : "";
+  const add = n < MAX_CONDS ? `<button type="button" class="ed-link ed-add-cond">${esc(T.edAddCond)}</button>` : "";
+  return `<div class="ed-when${n ? " has-conds" : ""}">${head}${r.conds.map(edCondHtml).join("")}${add}</div>`;
+}
+
+function edCondHtml(c) {
+  const year = c.field === "year";
+  const field = edSelect("ed-cfield", T.edFieldWord, FIELDS.map((f) => [f, fieldName(f)]), c.field);
+  const test = edSelect("ed-ctest", T.edTestWord, (year ? YEAR_TESTS : TEXT_TESTS).map((t) => [t, T.edTest[t]]), c.test);
+  const valued = !VALUELESS.includes(c.test);
+  const value = valued ? edInput("ed-cv", c.value, year ? T.libYear : T.edValuePh,
+    year ? ' inputmode="numeric" maxlength="4"' : c.field === "genre" ? ' list="genres"' : "") : "";
+  return `<div class="ed-cond" data-cond="${c.id}">
+    <div class="ed-sentence">${field}${test}${value}</div>
+    <button type="button" class="icon-btn ed-cremove" aria-label="${esc(T.edRemoveCond)}" title="${esc(T.edRemoveCond)}"><svg viewBox="0 0 24 24"><use href="#i-close" /></svg></button>
+    ${valued ? edNowFor(c.field) : ""}
   </div>`;
 }
 
 // What the tracks hold now in the row's field: a tap on a value fills it in.
 function edNowHtml(r) {
-  if (!Ed.held || !["set", "replace"].includes(r.verb) || r.field === "cover") return "";
-  const h = Ed.held.fields[r.field];
+  return ["set", "replace"].includes(r.verb) && r.field !== "cover" ? edNowFor(r.field) : "";
+}
+function edNowFor(field) {
+  if (!Ed.held) return "";
+  const h = Ed.held.fields[field];
   if (!h || (!h.values.length && !h.empty)) return "";
   const bits = h.values.map((v) => `<button type="button" class="ed-now-v" data-v="${esc(String(v.value))}">${esc(String(v.value))} <span>(${num(v.count)})</span></button>`);
   if (h.empty) bits.push(`<span class="ed-now-e">${esc(T.edEmpty)} (${num(h.empty)})</span>`);
@@ -269,6 +323,7 @@ function edNowHtml(r) {
 
 function edRowsPaint() {
   $("#edRows").innerHTML = Ed.rows.map(edRowHtml).join("");
+  $("#edAddRow").classList.toggle("hidden", Ed.rows.length >= MAX_ROWS);
   edRowsCheck();
 }
 
@@ -283,8 +338,12 @@ function edRowPaint(r, focus) {
 // A year that is not one is marked where it was typed.
 function edRowsCheck() {
   for (const r of Ed.rows) {
-    const input = $(`#edRows .ed-s[data-row="${r.id}"] .ed-v`);
+    const input = $(`#edRows .ed-s[data-row="${r.id}"] .ed-sentence .ed-v`);
     if (input) input.setAttribute("aria-invalid", String(r.verb === "set" && r.field === "year" && r.value.trim() !== "" && edYear(r.value) === null));
+    for (const c of r.conds) {
+      const cv = $(`#edRows .ed-cond[data-cond="${c.id}"] .ed-cv`);
+      if (cv) cv.setAttribute("aria-invalid", String(c.field === "year" && c.value.trim() !== "" && !/^\d{4}$/.test(c.value.trim())));
+    }
   }
 }
 
@@ -294,8 +353,26 @@ function edYear(text) {
   return /^\d{4}$/.test(s) && Number(s) >= lo && Number(s) <= hi ? Number(s) : null;
 }
 
-// The step a row asks for, or null while it is not written out yet.
+// A condition as the server takes it, or null while it is not written out yet.
+function edCondStep(c) {
+  if (VALUELESS.includes(c.test)) return { field: c.field, test: c.test };
+  const v = c.value.trim();
+  if (c.field === "year") return /^\d{4}$/.test(v) ? { field: c.field, test: c.test, value: Number(v) } : null;
+  return v ? { field: c.field, test: c.test, value: c.value } : null;
+}
+
+// The step a row asks for, with its conditions. A condition not written out
+// yet holds the whole change back: without it the change would reach tracks
+// it is not meant for.
 function edStepOf(r) {
+  const step = edBareStep(r);
+  const conds = r.conds.map(edCondStep);
+  if (!step || conds.includes(null)) return null;
+  return conds.length ? { ...step, when: { match: conds.length > 1 ? r.match : "all", if: conds } } : step;
+}
+
+// The step a row asks for, or null while it is not written out yet.
+function edBareStep(r) {
   if (r.verb === "set" && r.field === "cover") return r.source ? { op: "set_cover", source: r.source } : null;
   if (r.verb === "clear") return r.field === "cover" ? { op: "clear_cover" } : { op: "clear", field: r.field };
   if (r.verb === "set") {
@@ -317,7 +394,16 @@ $("#edRows").addEventListener("change", (e) => {
   const t = e.target;
   if (!t.closest(".ed-s")) return;
   const r = edRowOf(t);
-  if (t.matches(".ed-verb")) {
+  if (t.matches(".ed-match")) r.match = t.value;
+  else if (t.matches(".ed-cfield, .ed-ctest")) {
+    const c = edCondOf(r, t);
+    if (t.matches(".ed-cfield")) {
+      c.field = t.value;
+      const tests = c.field === "year" ? YEAR_TESTS : TEXT_TESTS;
+      if (!tests.includes(c.test)) c.test = tests[0];
+    } else c.test = t.value;
+    edRowPaint(r, `.ed-cond[data-cond="${c.id}"] ${t.matches(".ed-cfield") ? ".ed-cfield" : ".ed-ctest"}`);
+  } else if (t.matches(".ed-verb")) {
     r.verb = t.value;
     if (!VERB_FIELDS[r.verb].includes(r.field)) r.field = VERB_FIELDS[r.verb].includes("genre") ? "genre" : VERB_FIELDS[r.verb][0];
     edRowPaint(r, ".ed-verb");
@@ -335,13 +421,44 @@ $("#edRows").addEventListener("input", (e) => {
   const t = e.target;
   if (!t.matches(".ed-in")) return;
   const r = edRowOf(t);
-  if (t.matches(".ed-v")) r.value = t.value;
+  if (t.matches(".ed-cv")) edCondOf(r, t).value = t.value;
+  else if (t.matches(".ed-v")) r.value = t.value;
   else if (t.matches(".ed-find")) r.find = t.value;
   else if (t.matches(".ed-with")) r.with = t.value;
   edRowsCheck();
   edLiveSoon();
 });
 $("#edRows").addEventListener("click", (e) => {
+  const move = e.target.closest(".ed-up, .ed-down");
+  if (move) {   // changes run top to bottom: the order is the DJ's
+    const r = edRowOf(move);
+    const i = Ed.rows.indexOf(r);
+    const j = i + (move.matches(".ed-up") ? -1 : 1);
+    [Ed.rows[i], Ed.rows[j]] = [Ed.rows[j], Ed.rows[i]];
+    edRowsPaint();
+    const again = $(`#edRows .ed-s[data-row="${r.id}"] ${move.matches(".ed-up") ? ".ed-up" : ".ed-down"}`);
+    (again && !again.disabled ? again : $(`#edRows .ed-s[data-row="${r.id}"] .ed-verb`)).focus();
+    edLiveSoon();
+    return;
+  }
+  const addCond = e.target.closest(".ed-add-cond");
+  if (addCond) {
+    const r = edRowOf(addCond);
+    const c = edNewCond();
+    r.conds.push(c);
+    edRowPaint(r, `.ed-cond[data-cond="${c.id}"] .ed-cv`);
+    edLiveSoon();
+    return;
+  }
+  const dropCond = e.target.closest(".ed-cremove");
+  if (dropCond) {
+    const r = edRowOf(dropCond);
+    const c = edCondOf(r, dropCond);
+    r.conds = r.conds.filter((x) => x !== c);
+    edRowPaint(r, ".ed-add-cond");
+    edLiveSoon();
+    return;
+  }
   const remove = e.target.closest(".ed-remove");
   if (remove) {
     const r = edRowOf(remove);
@@ -352,9 +469,18 @@ $("#edRows").addEventListener("click", (e) => {
     return;
   }
   const pick = e.target.closest(".ed-now-v");
+  if (pick && pick.closest(".ed-cond")) {
+    const c = edCondOf(edRowOf(pick), pick);
+    c.value = pick.dataset.v;
+    const input = pick.closest(".ed-cond").querySelector(".ed-cv");
+    if (input) { input.value = pick.dataset.v; input.focus(); }
+    edRowsCheck();
+    edLiveSoon();
+    return;
+  }
   if (pick) {
     const r = edRowOf(pick);
-    const input = pick.closest(".ed-s").querySelector(r.verb === "replace" ? ".ed-find" : ".ed-v");
+    const input = pick.closest(".ed-s").querySelector(r.verb === "replace" ? ".ed-sentence .ed-find" : ".ed-sentence .ed-v");
     if (r.verb === "replace") r.find = pick.dataset.v; else r.value = pick.dataset.v;
     if (input) { input.value = pick.dataset.v; input.focus(); }
     edRowsCheck();
@@ -405,7 +531,11 @@ async function edHeld() {
     if (Ed.mode === "fields") {
       for (const r of Ed.rows) {
         const el = $(`#edRows .ed-s[data-row="${r.id}"]`);
-        if (el && !el.querySelector(".ed-now")) el.insertAdjacentHTML("beforeend", edNowHtml(r));
+        if (el && !el.querySelector(":scope > .ed-now")) el.querySelector(".ed-row-acts").insertAdjacentHTML("afterend", edNowHtml(r));
+        for (const c of r.conds) {
+          const ce = el && el.querySelector(`.ed-cond[data-cond="${c.id}"]`);
+          if (ce && !ce.querySelector(".ed-now") && !VALUELESS.includes(c.test)) ce.insertAdjacentHTML("beforeend", edNowFor(c.field));
+        }
       }
     }
   } catch { /* the hint helps; the dialog works without it */ }

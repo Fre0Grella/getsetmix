@@ -23,6 +23,7 @@ INTERNAL = [
     r"^set_cover takes the source an image upload answered with$", r"^files and changes are lists of ids$",
     r"^ruleset_id is a rule set id$", r"^send exclude and include, each with files and changes$",
     r"^steps must be a non-empty list$", r"^the edit must be an object$",
+    r"^at most . changes in one edit$",
     r"^notices not found in this build$", r"^license not found in this build$",
     r'^send \{"url": "https://\.\.\."\} or upload an image$',
 ]

@@ -60,7 +60,8 @@ APPLIABLE = ("preview", "applied", "cancelled", "interrupted")
 FINISHED = ("applied", "cancelled", "interrupted")   # in the history; may be undone
 UNUSED = ("preview", "expired", "discarded")          # never applied: purged after a day
 DAY = 24 * 3600
-COVER_OPS = ("set_cover", "clear_cover")
+COVER_OPS = rules.COVER_OPS
+MAX_CHANGES = 20       # field and cover steps in one edit (design 4.11)
 DRY_SHOWN = 3          # changes a dry run answers, as before → after
 HAD_COVER = "cover"    # a cover change's old value before it is written: the file had one
 # Why a selected track takes no part (design 3.3).
@@ -118,9 +119,10 @@ def _steps(raw) -> list[dict]:
         if _is_cover(step) and step["op"] == "set_cover" and \
                 not str(step.get("source") or "").startswith("upload:"):
             raise LibraryError(400, "set_cover takes the source an image upload answered with")
+    if sum(1 for s in raw if isinstance(s, dict) and "op" in s) > MAX_CHANGES:
+        raise LibraryError(400, f"at most {MAX_CHANGES} changes in one edit")
     try:
-        rules.run_steps({f: None if f == "year" else "" for f in FIELDS},
-                        [s for s in raw if not _is_cover(s)])
+        rules.run_steps({f: None if f == "year" else "" for f in FIELDS}, raw)
     except rules.RuleError as exc:
         raise LibraryError(400, str(exc)) from None
     return raw
@@ -137,7 +139,7 @@ def _selected(ids: list[int], skipped: dict[int, str], unchanged: list[int]) -> 
 
 def _label(steps: list[dict]) -> str:
     """What the history calls an edit: its steps in short."""
-    def part(s: dict) -> str:
+    def what(s: dict) -> str:
         if "rule" in s:
             return s["rule"]
         if _is_cover(s):
@@ -145,6 +147,15 @@ def _label(steps: list[dict]) -> str:
         if s["op"] == "set":
             return f"{s['field']} = {'' if s.get('value') is None else s['value']}"
         return f"{s['field']}: {s['op']}"
+
+    def part(s: dict) -> str:
+        when = s.get("when")
+        if not when:
+            return what(s)
+        join = " and " if when["match"] == "all" else " or "
+        return what(s) + " where " + join.join(
+            " ".join(str(x) for x in (c["field"], c["test"], c.get("value", "")) if x != "")
+            for c in when["if"])
     return "; ".join(part(s) for s in steps)[:200]
 
 
@@ -253,11 +264,9 @@ class Edits:
         skipped: dict[int, str] = {}
         unchanged: list[int] = []
         changes = []
-        tag_steps = [s for s in steps if not _is_cover(s)]
-        cover = next(((i, s) for i, s in reversed(list(enumerate(steps))) if _is_cover(s)), None)
-        source = cover[1].get("source") if cover else None
-        if source and self._image_file(source) is None:
-            raise LibraryError(400, "that image upload is not kept here: upload it again")
+        for s in steps:
+            if _is_cover(s) and s.get("source") and self._image_file(s["source"]) is None:
+                raise LibraryError(400, "that image upload is not kept here: upload it again")
         for fid in ids:
             row = rows.get(fid)
             why = self._skip(row)
@@ -266,9 +275,12 @@ class Edits:
                 continue
             assert row is not None
             before = {f: row[f] for f in FIELDS}
-            result = rules.run_steps(before, tag_steps) if tag_steps else rules.StepsResult(before)
+            result = rules.run_steps(before, steps)
             differ = [f for f in FIELDS if result.fields[f] != before[f]]
-            # A new image always counts as a change; removing one only where there is one.
+            # The last cover step whose conditions hold wins. A new image always
+            # counts as a change; removing one only where there is one.
+            cover = (result.covers[-1], steps[result.covers[-1]]) if result.covers else None
+            source = cover[1].get("source") if cover else None
             covered = cover is not None and (source is not None or bool(row["has_cover"]))
             if not differ and not covered:
                 unchanged.append(fid)

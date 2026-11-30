@@ -225,6 +225,115 @@ def test_warnings_come_back_with_field_step_and_value():
                              "rule": "genre.map", "value": "Dark Disco"}]
 
 
+# ------------------------------------------------- conditions on a step (4.11)
+TRACK = {"title": "Night Drive (Original Mix)", "artist": "Nova feat. Kito", "album": "",
+         "genre": "House", "year": 2019, "comment": "  "}
+
+
+def when(*conds, match="all"):
+    return {"match": match, "if": [dict(zip(("field", "test", "value"), c, strict=True)) if len(c) == 3
+                                   else {"field": c[0], "test": c[1]} for c in conds]}
+
+
+@pytest.mark.parametrize("cond, hit", [
+    (("artist", "contains", "kito"), True),            # case is ignored
+    (("artist", "contains", " Kito "), True),          # so are the spaces at the ends
+    (("artist", "contains", "Sol"), False),
+    (("artist", "not_contains", "Sol"), True),
+    (("artist", "not_contains", "KITO"), False),
+    (("genre", "is", "house"), True),
+    (("genre", "is", "Hous"), False),                  # is: the whole field
+    (("genre", "is_not", "Techno"), True),
+    (("title", "starts", "night"), True),
+    (("title", "starts", "Drive"), False),
+    (("title", "ends", "(original mix)"), True),
+    (("title", "ends", "Night"), False),
+    (("album", "empty"), True),
+    (("comment", "empty"), True),                      # only spaces count as empty
+    (("genre", "empty"), False),
+    (("genre", "not_empty"), True),
+    (("album", "not_empty"), False),
+    (("year", "is", 2019), True),
+    (("year", "is", 2020), False),
+    (("year", "before", 2020), True),
+    (("year", "before", 2019), False),                 # the year given is excluded
+    (("year", "after", 2018), True),
+    (("year", "after", 2019), False),
+    (("year", "empty"), False),
+    (("year", "not_empty"), True),
+])
+def test_each_comparison(cond, hit):
+    assert rules.matches(when(cond), TRACK) is hit
+
+
+def test_an_empty_year_is_before_and_after_nothing():
+    fields = {**TRACK, "year": None}
+    assert rules.matches(when(("year", "empty")), fields)
+    assert not rules.matches(when(("year", "before", 3000)), fields)
+    assert not rules.matches(when(("year", "after", 1000)), fields)
+    assert not rules.matches(when(("year", "is", 2019)), fields)
+
+
+def test_all_needs_every_condition_and_any_needs_one():
+    hit, miss = ("genre", "is", "House"), ("artist", "contains", "Sol")
+    assert rules.matches(when(hit, hit), TRACK)
+    assert not rules.matches(when(hit, miss), TRACK)
+    assert rules.matches(when(hit, miss, match="any"), TRACK)
+    assert not rules.matches(when(miss, miss, match="any"), TRACK)
+
+
+def test_a_step_runs_only_where_its_conditions_match():
+    step = {"op": "prepend", "field": "title", "value": "Kito Edit - ",
+            "when": when(("artist", "contains", "Kito"))}
+    hit = rules.run_steps(TRACK, [step])
+    assert hit.fields["title"] == "Kito Edit - Night Drive (Original Mix)"
+    assert hit.by == {"title": [{"step": 0, "op": "prepend"}]}
+    other = {**TRACK, "artist": "Sol"}
+    miss = rules.run_steps(other, [step])
+    assert miss.fields == other and miss.by == {}
+
+
+def test_conditions_see_what_the_steps_above_did():
+    replace = {"op": "replace", "field": "title", "find": "Original Mix", "with": "Mix", "ignore_case": True}
+    add = {"op": "append", "field": "title", "value": " (Live)",
+           "when": when(("title", "contains", "Original Mix"))}
+    assert rules.run_steps(TRACK, [replace, add]).fields["title"] == "Night Drive (Mix)"
+    assert rules.run_steps(TRACK, [add, replace]).fields["title"] == "Night Drive (Mix) (Live)"
+
+
+def test_a_cover_step_is_reported_where_its_conditions_match():
+    steps = [{"op": "set", "field": "genre", "value": "Techno"},
+             {"op": "clear_cover", "when": when(("genre", "is", "Techno"))},
+             {"op": "set_cover", "source": "upload:x", "when": when(("genre", "is", "House"))}]
+    res = rules.run_steps(TRACK, steps)
+    assert res.covers == [1]          # the set above made it Techno: the House cover is out
+    assert res.fields["genre"] == "Techno"
+
+
+@pytest.mark.parametrize("bad", [
+    "all",
+    {"match": "both", "if": [{"field": "genre", "test": "empty"}]},
+    {"match": "all", "if": []},
+    {"match": "all", "if": [{"field": "genre", "test": "empty"}] * 11},
+    {"match": "all", "if": [{"field": "bpm", "test": "empty"}]},
+    {"match": "all", "if": [{"field": "cover", "test": "empty"}]},
+    {"match": "all", "if": [{"field": "genre", "test": "before", "value": "x"}]},
+    {"match": "all", "if": [{"field": "year", "test": "contains", "value": 1}]},
+    {"match": "all", "if": [{"field": "genre", "test": "contains"}]},
+    {"match": "all", "if": [{"field": "genre", "test": "contains", "value": "  "}]},
+    {"match": "all", "if": [{"field": "year", "test": "before", "value": "2019"}]},
+    {"match": "all", "if": [{"field": "genre", "test": "empty", "value": "x"}]},
+    {"match": "all", "if": ["genre"]},
+])
+def test_a_condition_that_is_not_valid_is_refused_even_where_it_would_not_run(bad):
+    with pytest.raises(rules.RuleError):
+        rules.run_steps(TRACK, [{"op": "set", "field": "genre", "value": "x", "when": bad}])
+
+
+def test_a_rule_step_takes_no_conditions():
+    with pytest.raises(rules.RuleError):
+        rules.run_steps(TRACK, [{"rule": "trim", "when": when(("genre", "empty"))}])
+
 # ------------------------------------------------------------ the built-in set
 
 def test_standard_cleanup_order_is_the_designs():

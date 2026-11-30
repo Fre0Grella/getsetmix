@@ -123,3 +123,52 @@ def test_a_dry_run_checks_the_steps_like_a_preview(shelf):
     r = shelf.post("/api/library/edits", json={
         "selection": {"ids": [1]}, "steps": [{"op": "set"}], "dry": True})
     assert r.status_code == 400
+
+
+# --------------------------------------------- conditions on a change (4.11)
+def test_a_change_with_a_condition_touches_only_the_tracks_it_matches(shelf):
+    by_path = ids(shelf)
+    body = {"selection": {"ids": [by_path["a.mp3"], by_path["b.mp3"]]},
+            "steps": [{"op": "prepend", "field": "title", "value": "Kito Edit - ",
+                       "when": {"match": "all", "if": [{"field": "artist", "test": "contains",
+                                                        "value": "kito"}]}}]}
+    dry = shelf.post("/api/library/edits", json={**body, "dry": True}).json()
+    assert dry["counts"]["changed"] == 1 and dry["counts"]["unchanged"] == 1
+    assert [(c["path"], c["new"]) for c in dry["first"]] == [("b.mp3", "Kito Edit - B")]
+    edit = shelf.post("/api/library/edits", json=body).json()
+    shelf.post(f"/api/library/edits/{edit['id']}/apply")
+    finished(shelf, edit["id"])
+    titles = {i["path"]: i["title"] for i in shelf.get("/api/library").json()["items"]}
+    assert titles["a.mp3"] == "A" and titles["b.mp3"] == "Kito Edit - B"
+    [line] = shelf.get("/api/library/edits").json()["items"]
+    assert line["label"] == "title: prepend where artist contains kito"
+
+
+def test_any_of_two_conditions(shelf):
+    by_path = ids(shelf)
+    dry = shelf.post("/api/library/edits", json={
+        "selection": {"ids": [by_path["a.mp3"], by_path["b.mp3"]]}, "dry": True,
+        "steps": [{"op": "set", "field": "album", "value": "Night Set",
+                   "when": {"match": "any", "if": [
+                       {"field": "artist", "test": "is", "value": "Nova"},
+                       {"field": "title", "test": "is", "value": "B"}]}}]}).json()
+    assert dry["counts"]["changed"] == 2
+
+
+@pytest.mark.parametrize("step", [
+    {"rule": "trim", "when": {"match": "all", "if": [{"field": "genre", "test": "empty"}]}},
+    {"op": "set", "field": "genre", "value": "x", "when": {"match": "some", "if": []}},
+    {"op": "set", "field": "genre", "value": "x",
+     "when": {"match": "all", "if": [{"field": "year", "test": "contains", "value": 1}]}},
+])
+def test_a_condition_that_is_not_valid_is_400(shelf, step):
+    r = shelf.post("/api/library/edits", json={"selection": {"ids": [1]}, "steps": [step], "dry": True})
+    assert r.status_code == 400
+
+
+def test_at_most_twenty_changes_in_one_edit(shelf):
+    step = {"op": "set", "field": "genre", "value": "x"}
+    assert shelf.post("/api/library/edits", json={
+        "selection": {"ids": [1]}, "steps": [step] * 20, "dry": True}).status_code == 200
+    r = shelf.post("/api/library/edits", json={"selection": {"ids": [1]}, "steps": [step] * 21, "dry": True})
+    assert r.status_code == 400 and "20" in r.json()["detail"]

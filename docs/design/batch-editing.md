@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| **Status** | approved by the maintainer on 2026-11-14. The decisions are in [section 6](#6-decisions-and-open-questions); three questions there wait for a check against a real Rekordbox. Section [4.10](#410-the-edit-flow-redesigned-approved-2026-11-27), the redesigned edit flow, was approved on 2026-11-27 and is implemented ([#108](https://github.com/Fre0Grella/getsetmix/issues/108)) |
+| **Status** | approved by the maintainer on 2026-11-14. The decisions are in [section 6](#6-decisions-and-open-questions); three questions there wait for a check against a real Rekordbox. Section [4.10](#410-the-edit-flow-redesigned-approved-2026-11-27), the redesigned edit flow, was approved on 2026-11-27 and is implemented ([#108](https://github.com/Fre0Grella/getsetmix/issues/108)). Section [4.11](#411-conditions-on-a-change-approved-2026-11-30), conditions on a change, was approved on 2026-11-30 and is implemented ([#114](https://github.com/Fre0Grella/getsetmix/issues/114)) |
 | **Issues** | design [#20](https://github.com/Fre0Grella/getsetmix/issues/20), roadmap [#12](https://github.com/Fre0Grella/getsetmix/issues/12) |
 | **Depends on** | the [Library module](library.md) ([#19](https://github.com/Fre0Grella/getsetmix/issues/19)), approved on 2026-11-14 |
 | **Date** | 2026-11-13 |
@@ -1133,6 +1133,179 @@ tracks · Undo*.
    tracks: the artist and problem filters of the
    [Library design 4.5.2](library.md#452-finding-tracks-artist-and-problem-filters-approved-2026-11-27).
 
+
+### 4.11 Conditions on a change (approved 2026-11-30)
+
+**Status: implemented** ([#114](https://github.com/Fre0Grella/getsetmix/issues/114), as built in
+[8.1](#81-as-built)); approved by the maintainer on 2026-11-30. Asked for the same day:
+"at the end of the sentence should be an add condition that adds the line
+…where", so that one edit can say *Add "X" before Title where Artist contains
+"Kito"*. Three choices were made with the maintainer before this draft:
+conditions combine as *all* or *any*; they see the track as the changes above
+have left it; and they offer the comparisons listed below.
+
+#### Goals and non-goals
+
+Goals:
+
+- Any change of *Change fields* (4.10) may end with one or more conditions
+  on the track's fields; the change is made only on the tracks they match.
+- A change's conditions combine as *all of* or *any of*, chosen per change.
+- The live summary, the check of step 2 and the history show them like
+  any other part of the edit.
+
+Non-goals:
+
+- Groups inside groups ((A and B) or C). *All* or *any* per change covers
+  most edits, and nesting is hard to read on a phone. Two changes with the
+  same action and different conditions do the job of an *or* across groups.
+- Conditions on a cleanup's rules. The rules carry their own tests (4.2); a
+  condition there would be a second way to say the same thing.
+- Patterns (wildcards, regular expressions): conditions compare plain
+  text, as *Replace* does (3.4).
+- Conditions on the cover's image, the duration or the file's path. The
+  filters (Library 4.5.2) and the folder filter find those tracks.
+
+#### What the DJ sees
+
+```
+Add      [(Live)    ] [after ▾] [Title ▾]                       ✕
+  where [all ▾] of:
+    [Artist ▾] [contains     ▾] [Kito   ]                       ✕
+    [Genre  ▾] [is           ▾] [House  ]                       ✕
+  + Add a condition
+Replace  in [Title ▾] [Original Mix] with [Mix]                 ✕
+  + Add a condition
+[+ Add a change]
+```
+
+- Every change ends with *+ Add a condition*. The first condition adds
+  *where* under the change, and the conditions after it add *[all ▾] of:*
+  (*all* is the default; *any* is the other choice). Each condition has its
+  ✕; removing the last one removes *where*.
+- A condition is a field, a comparison and, where the comparison needs one,
+  a value. The field menu offers Title, Artist, Album, Genre, Year and
+  Comment, whatever field the change itself touches.
+- The *Now:* hint of 4.10 shows under a condition's value as under a
+  change's, and a tap on a value fills it in.
+- A condition not written out yet (no value where one is needed, a year
+  that is not one) is left out, as an unfinished change is (4.10, as built).
+
+| Comparison | Text fields | Year |
+|---|---|---|
+| contains / doesn't contain | yes | no |
+| is / isn't | yes | *is* only |
+| starts with / ends with | yes | no |
+| before / after (the year given excluded) | no | yes |
+| is empty / isn't empty | yes | yes |
+
+Text comparisons ignore upper and lower case and the spaces at either end,
+as the filters do; *contains* matches plain text anywhere in the field.
+*Artist contains "Kito"* looks at the artist field only. The artist
+filter (Library 4.5.2) also finds "feat. Kito" in the title; to reach those
+tracks, use the filter, or a second condition on the title with *any*.
+
+#### Order
+
+Changes run top to bottom, as a cleanup's rules do (3.4). A change's
+conditions see the track as the changes above it have left it, not as it
+was before the edit. So *Replace "Original Mix" with "Mix" in Title*
+followed by *Add "(Live)" after Title where Title contains "Original Mix"*
+adds nothing: the first change already removed that text. The live summary
+shows this as it happens, and the DJ can reorder the changes (below).
+
+Because order now matters to the DJ, each change gets ↑ and ↓ to move it,
+as a cleanup's rules have in *Customise*.
+
+#### Data contract
+
+A step of `POST /api/library/edits` (3.5) takes an optional `when`:
+
+```json
+{
+  "op": "prepend", "field": "title", "value": "Kito Edit - ",
+  "when": {
+    "match": "all",
+    "if": [
+      { "field": "artist", "test": "contains", "value": "Kito" },
+      { "field": "genre", "test": "is", "value": "House" }
+    ]
+  }
+}
+```
+
+- `match` is `all` or `any`; `if` is a list of 1 to 10 conditions.
+- `test` is one of `contains`, `not_contains`, `is`, `is_not`, `starts`,
+  `ends`, `empty`, `not_empty` for the text fields, and `is`, `before`,
+  `after`, `empty`, `not_empty` for the year. `value` is text for the text
+  fields, an integer for the year, and absent for `empty` and `not_empty`.
+- `when` is allowed on the field operations and on `set_cover` and
+  `clear_cover`; a rule step with `when` is a `400`.
+- A `when` that is not valid is a `400` naming the condition and what is
+  wrong with it, checked once before any track (as `_steps` does now).
+
+On the server:
+
+- `rules.run_steps` tests a step's `when` against the fields as they stand
+  when the step's turn comes; a step whose conditions fail is skipped for
+  that track and does not appear in its changes' `by`. The test is a pure
+  function in `rules.py` beside `replace_text`, so the pure modules stay
+  pure (architecture 8.8).
+- A cover step's `when` is tested the same way, against the fields the tag
+  steps above it have left.
+- The history's label (`_label`) adds the conditions in short: `title:
+  prepend where artist contains Kito`.
+- Nothing else changes: the stored preview, apply, undo, the dry run and
+  the counts stay as built, since a skipped step makes no change to count.
+
+#### Words
+
+| en | it |
+|---|---|
+| + Add a condition | + Aggiungi una condizione |
+| where | dove |
+| all of / any of | tutte / almeno una |
+| contains / doesn't contain | contiene / non contiene |
+| is / isn't | è / non è |
+| starts with / ends with | inizia con / finisce con |
+| before / after | prima del / dopo il |
+| is empty / isn't empty | è vuoto / non è vuoto |
+| Move up / Move down | Sposta su / Sposta giù |
+
+#### Testing
+
+- `tests/test_rules.py` gains a table of cases for every comparison on
+  text and on the year, with case and spaces, and for *all* and *any*, and
+  checks that a step whose conditions fail leaves every field as it was.
+  (`tests/rules_cases.json` holds the catalogue's rules only: its tests
+  require every case to name one.)
+- API: a dry run and a preview with conditions count only the matching
+  tracks; each kind of bad `when` is a `400`; a rule step with `when` is a
+  `400`.
+- Order: the *Replace then Add where* example above changes the titles
+  once, not twice.
+- Browser, on a phone and a computer: add a change, add two conditions,
+  switch *all* to *any*, remove one; the live summary follows; ↑ and ↓
+  reorder the changes and the summary follows; both languages.
+
+#### Alternatives
+
+- **Groups inside groups.** Rejected with the maintainer, as said above.
+- **Conditions shared by the whole edit** (one *where* for all the
+  changes). That is the job of the filters and *Select all* (Library
+  4.5.2); a condition per change is what they cannot do.
+- **Conditions that see the track before the edit.** Easier to reason
+  about one change at a time, but it disagrees with how changes run, and
+  the live summary would show results the order cannot explain. Rejected
+  with the maintainer.
+
+#### Decided on approval (2026-11-30)
+
+1. At most 10 conditions per change and 20 changes per edit, to keep a
+   request and a screen readable.
+2. Saving a list of changes with their conditions for later, as a cleanup
+   is saved, is not part of this design; it is a later issue.
+
 ## 5. Testing
 
 | Layer | What is tested |
@@ -1465,5 +1638,30 @@ one dialog in three steps on every screen:
   all* (#107) is the whole view.
 - Closing the dialog while it writes leaves the apply running: a toast says
   *Editing N tracks…*, then *Edited N tracks* with *Undo*.
+- Checked in Chromium at 360 px and 1280 px, light and dark, English and
+  Italian.
+
+**Conditions on a change of 4.11** ([#114](https://github.com/Fre0Grella/getsetmix/issues/114)):
+
+- `rules.check_when` and `rules.matches` are pure functions beside
+  `replace_text`; `rules.run_steps` checks every step's `when` (even where it
+  will not run, so a bad one is a `400` before any track) and skips the step
+  where it fails. A rule step with `when` is refused.
+- The cover steps go through `run_steps` too, which tests their conditions
+  and answers the ones that would run in `StepsResult.covers`; the edit
+  takes the last of them, as it took the last cover step before. A step's
+  index in `by` now counts the cover steps as well.
+- `at most 20 changes in one edit` is a `400` (field and cover steps; a
+  cleanup's rules do not count). The dialog hides *+ Add a change* at 20 and
+  *+ Add a condition* at 10, so only a misused API sees either limit.
+- The history's label: `title: prepend where artist contains Kito`, with
+  `and` or `or` between conditions.
+- In the dialog a condition is one line of the change: field, comparison,
+  value, ✕, and the *Now:* hint under it. On a phone the change's ↑ ↓ ✕ sit
+  on a bar of their own above the sentence.
+- A condition not written out yet (no value, a year of fewer than four
+  digits) holds its whole change back, not only itself as the design said:
+  left out, it would let the change reach every track, and *Next* could
+  write it there.
 - Checked in Chromium at 360 px and 1280 px, light and dark, English and
   Italian.

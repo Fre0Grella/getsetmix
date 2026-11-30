@@ -525,3 +525,63 @@ def test_the_dialog_speaks_italian_and_the_cleanup_cards_name_their_rules(open_t
     expect(tab.page.locator("#edRows .ed-sentence").first).to_contain_text("Imposta")
     expect(tab.page.locator("#edAddRow")).to_have_text("+ Aggiungi una modifica")
     assert tab.errors == []
+
+
+# ------------------------------------------- conditions on a change (#114)
+def condition(tab, n: int, k: int, field: str, test: str, value: str | None = None) -> None:
+    """The k-th condition of the n-th change, added when missing."""
+    change = tab.page.locator("#edRows .ed-s").nth(n)
+    conds = change.locator(".ed-cond")
+    while conds.count() <= k:
+        change.locator(".ed-add-cond").click()
+    conds.nth(k).locator(".ed-cfield").select_option(field)
+    conds.nth(k).locator(".ed-ctest").select_option(test)
+    if value is not None:
+        conds.nth(k).locator(".ed-cv").fill(value)
+
+
+def test_a_change_with_conditions_all_or_any(open_tab, server):
+    tab = open_tab("/#library")
+    row(tab, "Midnight Drive").click(modifiers=["Control"])
+    row(tab, "Blue Hour").click(modifiers=["Control"])
+    edit_tags(tab)
+    sentence(tab, 0, "set", "album", value="Night Set")
+    expect(tab.page.locator("#edLiveCounts")).to_have_text("2 changes on 2 tracks")
+    condition(tab, 0, 0, "artist", "contains", "nova")
+    expect(tab.page.locator("#edRows .ed-when-head")).to_contain_text("where")
+    expect(tab.page.locator("#edLiveCounts")).to_have_text("1 change on 1 track")
+    condition(tab, 0, 1, "genre", "is", "Techno")
+    expect(tab.page.locator("#edLiveCounts")).to_have_text("Nothing to change: the tracks already hold this.")
+    tab.page.locator("#edRows .ed-match").select_option("any")
+    expect(tab.page.locator("#edLiveCounts")).to_have_text("2 changes on 2 tracks")
+    tab.page.locator("#edRows .ed-cond").nth(1).locator(".ed-cremove").click()
+    expect(tab.page.locator("#edRows .ed-cond")).to_have_count(1)
+    expect(tab.page.locator("#edRows .ed-match")).to_have_count(0)   # one condition: no all or any
+    expect(tab.page.locator("#edLiveCounts")).to_have_text("1 change on 1 track")
+    go_next(tab)
+    tab.page.locator("#edApply").click()
+    expect(tab.page.locator("#edResult")).to_have_text("Written to 1 file.")
+    assert server.item(MIDNIGHT)["album"] == "Night Set" and server.item(BLUE_HOUR)["album"] != "Night Set"
+    tab.page.locator("#edClose").click()
+    tab.page.locator("#libHistoryBtn").click()
+    expect(tab.page.locator("#edHistoryList .ed-line").first).to_contain_text("where artist contains nova")
+    assert tab.errors == []
+
+
+def test_changes_run_top_to_bottom_and_can_be_reordered(open_tab, server):
+    tab = open_tab("/#library", PHONE)
+    long_press(tab, "Midnight Drive")
+    edit_tags(tab)
+    sentence(tab, 0, "replace", "title", find="Drive", with_="Ride")
+    sentence(tab, 1, "add", "title", value="(Live)", where="after")
+    condition(tab, 1, 0, "title", "contains", "Drive")
+    # the replace ran first: no title holds "Drive" any more when the add's turn comes
+    expect(tab.page.locator("#edLiveCounts")).to_have_text("1 change on 1 track")
+    expect(tab.page.locator("#edLiveFirst")).to_contain_text("Midnight Ride")
+    expect(tab.page.locator("#edLiveFirst")).not_to_contain_text("(Live)")
+    expect(tab.page.locator("#edRows .ed-s").nth(0).locator(".ed-up")).to_be_disabled()
+    tab.page.locator("#edRows .ed-s").nth(1).locator(".ed-up").click()
+    expect(tab.page.locator("#edRows .ed-s").nth(0).locator(".ed-verb")).to_have_value("add")
+    expect(tab.page.locator("#edLiveFirst")).to_contain_text("Midnight Ride (Live)")
+    assert tab.page.evaluate("document.documentElement.scrollWidth") <= PHONE["width"]
+    assert tab.errors == []
