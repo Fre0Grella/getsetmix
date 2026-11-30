@@ -1,6 +1,38 @@
 # CHANGELOG
 
 
+## v1.27.0 (2026-11-30)
+
+### Features
+
+- **ui**: Readable errors and the back button
+  ([`a6fd13e`](https://github.com/Fre0Grella/getsetmix/commit/a6fd13e511fcf75f95c2f7787d6b126e35434920))
+
+* feat(ui): readable errors and the back button
+
+The audit fixes B, C, F and H, and the phone's Back button:
+
+- Back closes the top dialog (the track sheet, the edit dialog, Settings, the filter sheet...)
+  instead of leaving the app; on step 2 of the edit dialog it goes back to step 1. Every dialog
+  closes through one place in core.js, so ✕, Escape, a tap outside and Back behave alike. - C: the
+  track sheet and Settings ask "Discard your changes?" before dropping a change. - F: error toasts
+  stay until dismissed; notes still go by themselves. - B: a failed download shows a short name for
+  the problem; a tap spells out what happened and what to do, with the full text under it. - H:
+  every empty editable cell in Downloads looks the same.
+
+Closes #109
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+Claude-Session: https://claude.ai/code/session_01P6dL1ubJcR7rkeStcK3oqS
+
+* test(ui): wait for settings before reading them
+
+---------
+
+Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
+
+
 ## v1.26.0 (2026-11-30)
 
 ### Features
