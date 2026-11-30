@@ -6,7 +6,7 @@
    copies it. The rules and their names come from the server's catalogue
    (/api/library/rules); edits.js reads the steps from here, and hears
    `cleanup-change` on #edCleanup whenever they change. */
-import { $, api, askConfirm, esc, toast } from "./core.js";
+import { $, api, askConfirm, esc, toast, toastError } from "./core.js";
 import { lang, STR, T } from "./i18n.js";
 
 Object.assign(STR.en, {
@@ -59,7 +59,7 @@ export async function cleanupOpen() {
   try {
     await loadCatalogue();
     await loadSets(C.set ? C.set.id : null);
-  } catch (err) { toast(err.message); }
+  } catch (err) { toastError(err.message); }
 }
 
 // A fresh dialog: the rules folded away; the set chosen last time stays chosen.
@@ -201,12 +201,12 @@ list.addEventListener("click", (e) => {
 
 $("#edSetSave").addEventListener("click", async () => {
   if (!C.set || C.set.builtin) return;
-  if (!cleanupSteps().length) { toast(T.edNoRules); return; }
+  if (!cleanupSteps().length) { toastError(T.edNoRules); return; }
   try {
     await api(`/api/library/rulesets/${C.set.id}`, { method: "PUT", body: JSON.stringify({ steps: cleanupSteps() }) });
     toast(T.edSetSaved);
     await loadSets(C.set.id);
-  } catch (err) { toast(err.message); }
+  } catch (err) { toastError(err.message); }
 });
 $("#edSetCopy").addEventListener("click", () => {
   $("#edSetNew").classList.remove("hidden");
@@ -217,12 +217,12 @@ $("#edSetCopy").addEventListener("click", () => {
 $("#edSetNewSave").addEventListener("click", async () => {
   const name = $("#edSetName").value.trim();
   if (!name) { $("#edSetName").focus(); return; }
-  if (!cleanupSteps().length) { toast(T.edNoRules); return; }
+  if (!cleanupSteps().length) { toastError(T.edNoRules); return; }
   try {
     const made = await api("/api/library/rulesets", { method: "POST", body: JSON.stringify({ name, steps: cleanupSteps() }) });
     toast(T.edSetSaved);
     await loadSets(made.id);
-  } catch (err) { toast(err.message); }
+  } catch (err) { toastError(err.message); }
 });
 $("#edSetDelete").addEventListener("click", async () => {
   if (!C.set || C.set.builtin) return;
@@ -231,7 +231,7 @@ $("#edSetDelete").addEventListener("click", async () => {
     await api(`/api/library/rulesets/${C.set.id}`, { method: "DELETE" });
     toast(T.edSetDeleted);
     await loadSets(null);
-  } catch (err) { toast(err.message); }
+  } catch (err) { toastError(err.message); }
 });
 
 // A language change: names and descriptions follow, what was set stays.

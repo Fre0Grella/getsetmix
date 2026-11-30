@@ -160,7 +160,7 @@ flowchart TB
 | `db.py` | SQLite: staged and processed tracks, URL history, counters, the Library index, edits and their changes |
 | `link.py` | `/api/link`: what paired computers may list and download |
 | `config.py`, `metrics.py` | settings with env overrides; Prometheus text |
-| `static/` | the UI: vanilla JavaScript as ES modules, no build step, English and Italian, light and dark. `app.js` is the entry (Downloads, settings) and loads `library.js` (the Library screen); both use `core.js` (requests and the token, escaping, toasts, the yes/no dialog), `i18n.js` (the words) and `cover.js` (the cover picker). `library.js` never imports `app.js`. |
+| `static/` | the UI: vanilla JavaScript as ES modules, no build step, English and Italian, light and dark. `app.js` is the entry (Downloads, settings) and loads `library.js` (the Library screen); both use `core.js` (requests and the token, escaping, toasts, the dialogs and the Back button ([8.9](#89-dialogs-errors-and-the-back-button)), the yes/no dialog), `i18n.js` (the words) and `cover.js` (the cover picker). `library.js` never imports `app.js`. |
 
 How they may depend on each other is in [8.8](#88-code-structure-and-its-checks).
 
@@ -354,6 +354,23 @@ companion's only when it touches the companion.
 | Behaviour | pytest with a coverage floor; Go tests on three systems; browser tests of the UI | yes |
 | Settings read only in `config.py` | review | no |
 | The UI talks only through the API | review | no |
+
+### 8.9 Dialogs, errors and the Back button
+
+Every dialog of the UI (each `.modal`, and the phone's filter sheet) is a
+layer that `core.js` keeps track of. An open layer puts an entry in the
+browser's history, so the phone's Back button closes the top layer instead
+of leaving the app; the edit dialog takes Back for itself on step 2 and goes
+back to step 1. ✕, Escape, a tap outside and Back go through one function, and a
+dialog may refuse to close: the track sheet and Settings ask *Discard your
+changes?* when something is not saved. Code that closes a dialog after a save
+just hides it.
+
+A message that something went wrong stays on screen until it is dismissed;
+a note that something was done goes by itself. A failed download shows a
+short name for the problem (*Refused*, *Taken down*); a tap spells out what
+happened and what to do, with the full text of the download engine under it
+(issue [#109](https://github.com/Fre0Grella/getsetmix/issues/109)).
 
 ## 9. Decision log
 
