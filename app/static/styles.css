@@ -228,7 +228,6 @@ button { touch-action: manipulation; }
   width: 6.5rem; max-width: 9.5rem; field-sizing: content; }
 /* Chrome reserves room for a datalist arrow; typing still brings up the suggestions. */
 .f-genre::-webkit-calendar-picker-indicator { display: none !important; }
-.f-genre::placeholder { color: color-mix(in oklch, var(--accent) 75%, transparent); font-weight: 500; }
 
 /* A badge: a small pill in a colour (accent by default). */
 .badge {
@@ -263,7 +262,19 @@ button.dup { border: 0; font-family: inherit; line-height: inherit; cursor: poin
 .st-trash .state-label { color: var(--warn); }
 .st-trash .state-label::before { background: var(--warn); }
 .st-gone .state-label { color: var(--text-3); }
-.st-error .state-label { color: var(--danger); cursor: help; }
+.st-error .state-label { color: var(--danger); }
+/* The error's name is a button: a tap spells it out under the row (audit B). */
+.err-why {
+  padding: 0; border: 0; background: none; font: inherit; cursor: pointer;
+  text-decoration: underline dotted; text-underline-offset: 3px;
+}
+.err-more {
+  grid-column: 1 / -1; display: flex; flex-direction: column; gap: 4px;
+  margin: 6px 0 0; padding: 8px 12px; border-radius: 10px;
+  background: color-mix(in oklch, var(--danger) 8%, transparent); font-size: .86rem; line-height: 1.4;
+}
+.err-more p { margin: 0; }
+.err-raw { color: var(--text-3); font-family: var(--mono); font-size: .76rem; overflow-wrap: anywhere; }
 .st-error .state-label::before { background: var(--danger); }
 @keyframes pulse { 50% { opacity: .3; } }
 .row-acts { display: flex; gap: 0; flex: none; }

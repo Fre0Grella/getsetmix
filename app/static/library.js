@@ -5,8 +5,8 @@
    (Delete, Restore, Set genre). Loaded by app.js, which opens a
    track's sheet from the Downloads screen through openSheet(). */
 import {
-  $, api, askConfirm, esc, fmtDur, libRules, narrow, request, shared, toast,
-  toastAction,
+  $, api, askConfirm, esc, fmtDur, guardClose, layerHidden, layerShown, libRules, narrow, request, shared,
+  toast, toastAction, toastError,
 } from "./core.js";
 import { openCoverModal } from "./cover.js";
 import { lang, num, plural, serverError, STR, T } from "./i18n.js";
@@ -340,7 +340,7 @@ async function libFill(upto) {
       libTexts();
     }
   } catch (e) {
-    if (seq === Lib.seq) { Lib.failed = true; toast(e.message); libTexts(); }
+    if (seq === Lib.seq) { Lib.failed = true; toastError(e.message); libTexts(); }
   } finally {
     if (Lib.filling === seq) Lib.filling = 0;
   }
@@ -475,7 +475,11 @@ $("#libArtist").addEventListener("change", (e) => {
 $("#libArtist").addEventListener("search", (e) => { if (!e.target.value && Lib.artist) { Lib.artist = ""; libLoad(); } });
 $("#libProblem").addEventListener("change", (e) => { Lib.problem = e.target.value; libLoad(); });
 // On a phone the filters (and the sort) are a sheet opened from one button.
-function filtersSheet(open) { document.body.classList.toggle("lib-filters-open", open); }
+function filtersSheet(open) {
+  document.body.classList.toggle("lib-filters-open", open);
+  if (open) layerShown($("#libFilters"), () => filtersSheet(false));   // Back and Escape close it
+  else layerHidden($("#libFilters"));
+}
 $("#libFiltersBtn").addEventListener("click", () => filtersSheet(true));
 $("#libFiltersClose").addEventListener("click", () => filtersSheet(false));
 $("#libFiltersShade").addEventListener("click", () => filtersSheet(false));
@@ -781,7 +785,7 @@ export async function openSheet(id) {
     sheetFill(item);
     sheet.classList.remove("hidden");
     if (item.editable && !narrow.matches) tagInput("title").focus();
-  } catch (e) { toast(e.message); }
+  } catch (e) { toastError(e.message); }
 }
 
 // The sheet closes by its own buttons, the backdrop and Escape (app.js): stop
@@ -826,7 +830,7 @@ function libRefreshRow(i) {
 async function saveSheet() {
   if (!Sheet.item || Sheet.saving) return;
   const { changes, expect } = sheetChanges();
-  if (Number.isNaN(changes.year)) { toast(T.libBadYear(...libRules.year)); tagInput("year").focus(); return; }
+  if (Number.isNaN(changes.year)) { toastError(T.libBadYear(...libRules.year)); tagInput("year").focus(); return; }
   if (!Object.keys(changes).length) { sheet.classList.add("hidden"); toast(T.libNoChange); return; }
   // The source link is the only record of a download's origin in the file: ask once.
   if ("comment" in changes && Sheet.item.source && !Sheet.askDone) {
@@ -848,17 +852,17 @@ async function saveSheet() {
     });
     const body = await res.json().catch(() => ({}));
     if (res.status === 412) {
-      toast(T.libChanged);
+      toastError(T.libChanged);
       sheetFill(await api(`/api/library/${item.id}`));
       return;
     }
-    if (res.status === 423) { toast(T.libInUse); audioArm(item); return; }
-    if (!res.ok) { toast(serverError(body.detail) || res.statusText); audioArm(item); return; }
+    if (res.status === 423) { toastError(T.libInUse); audioArm(item); return; }
+    if (!res.ok) { toastError(serverError(body.detail) || res.statusText); audioArm(item); return; }
     libSaved(body);
     sheet.classList.add("hidden");
     toast(T.libSaved);
   } catch (e) {
-    toast(e.message);
+    toastError(e.message);
   } finally {
     Sheet.saving = false;
     $("#libSheetSave").disabled = false;
@@ -866,6 +870,9 @@ async function saveSheet() {
 }
 
 $("#libSheetForm").addEventListener("submit", (e) => { e.preventDefault(); saveSheet(); });
+// ✕, Escape, a tap outside or Back with a change not saved: ask first (audit C).
+guardClose(sheet, () => !Sheet.item || !Object.keys(sheetChanges().changes).length
+  || askConfirm(T.discardAsk, T.discard, T.keepEditing, { danger: true }));
 $("#libAskReplace").addEventListener("click", () => {
   Sheet.askDone = true;
   $("#libSheetAsk").classList.add("hidden");
@@ -905,8 +912,8 @@ async function saveCover(body, isUpload) {
       body: isUpload ? body : JSON.stringify(body),
     });
     const out = await res.json().catch(() => ({}));
-    if (res.status === 423) { toast(T.libInUse); return; }
-    if (!res.ok) { toast(serverError(out.detail) || res.statusText); return; }
+    if (res.status === 423) { toastError(T.libInUse); return; }
+    if (!res.ok) { toastError(serverError(out.detail) || res.statusText); return; }
     $("#coverModal").classList.add("hidden");
     libSaved(out, true);
     if (Sheet.item && Sheet.item.id === out.id) {
@@ -916,7 +923,7 @@ async function saveCover(body, isUpload) {
     }
     toast(T.libCoverSaved);
   } catch (e) {
-    toast(e.message);
+    toastError(e.message);
   } finally {
     Sheet.saving = false;
     if (Sheet.item) audioArm(Sheet.item);
@@ -998,7 +1005,7 @@ async function selToggle(i, on) {
   const t = Lib.rows[i];
   if (!t) return;
   if (Sel.all) {   // out of "all": every track of the view, then this one changes
-    try { Sel.ids = new Set(await viewIds()); } catch (e) { toast(e.message); return; }
+    try { Sel.ids = new Set(await viewIds()); } catch (e) { toastError(e.message); return; }
     Sel.all = false;
   }
   if (on ?? !Sel.ids.has(t.id)) Sel.ids.add(t.id); else Sel.ids.delete(t.id);
@@ -1074,7 +1081,7 @@ async function libBulk(action, ids, extra = {}) {
   try {
     res = await api("/api/library/bulk", { method: "POST", body: JSON.stringify({ ids, action, ...extra }) });
   } catch (e) {
-    toast(e.message);
+    toastError(e.message);
     return null;
   }
   selClear();
@@ -1087,7 +1094,7 @@ async function libBulk(action, ids, extra = {}) {
 function bulkToast(res, done) {
   if (!res.failed.length) { toast(done); return; }
   const failed = T.libBulkFailed(res.failed.length, serverError(res.failed[0].detail));
-  toast(res.done.length ? `${done} · ${failed}` : failed);
+  toastError(res.done.length ? `${done} · ${failed}` : failed);
 }
 // The ids an action works on: the picked ones, or the whole view.
 async function pickedIds() {
@@ -1096,7 +1103,7 @@ async function pickedIds() {
 
 async function bulkDelete() {
   let ids;
-  try { ids = await pickedIds(); } catch (e) { toast(e.message); return; }
+  try { ids = await pickedIds(); } catch (e) { toastError(e.message); return; }
   if (!ids.length) return;
   if (!(await askConfirm(T.libBulkDeleteAsk(ids.length), T.libDelete, T.cancel, { danger: true }))) return;
   const res = await libBulk("delete", ids);
@@ -1107,7 +1114,7 @@ async function bulkDelete() {
 }
 async function bulkRestore(ids) {
   let which = ids;
-  if (!which) { try { which = await pickedIds(); } catch (e) { toast(e.message); return; } }
+  if (!which) { try { which = await pickedIds(); } catch (e) { toastError(e.message); return; } }
   const res = await libBulk("restore", which);
   if (res) bulkToast(res, T.libBulkRestored(res.done.length));
 }
@@ -1172,7 +1179,7 @@ async function libDelete(id) {
     const res = await api(`/api/library/${id}`, { method: "DELETE" });
     Lib.rev = res.rev; // our own change: no reload needed for it
   } catch (e) {
-    toast(e.message);
+    toastError(e.message);
     return;
   }
   libDrop(id);
@@ -1186,7 +1193,7 @@ async function libRestore(id, t = Lib.rows.find((i) => i.id === id)) {
   try {
     await api(`/api/library/${id}/restore`, { method: "POST" });
   } catch (e) {
-    toast(e.status === 409 ? T.libRestoreTaken : e.message);
+    toastError(e.status === 409 ? T.libRestoreTaken : e.message);
     return;
   }
   Lib.trashCount = Math.max(0, Lib.trashCount - 1);
@@ -1221,7 +1228,7 @@ $("#libEmptyTrash").addEventListener("click", async () => {
     const res = await api("/api/library/trash", { method: "DELETE" });
     toast(T.libEmptied(res.purged));
   } catch (e) {
-    toast(e.message);
+    toastError(e.message);
   }
   Lib.trashCount = 0;
   libLoad();

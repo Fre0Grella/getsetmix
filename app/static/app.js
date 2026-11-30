@@ -1,7 +1,8 @@
 /* GetSetMix front-end: the Downloads screen, settings and the folder picker.
    The entry module: it loads the Library screen (library.js) with it. */
 import {
-  $, api, askConfirm, errorOf, esc, fmtDur, libRules, narrow, request, shared, toast,
+  $, api, askConfirm, errorOf, esc, fmtDur, guardClose, libRules, narrow, request, shared, toast,
+  toastError,
 } from "./core.js";
 import { openCoverModal } from "./cover.js";
 import { lang, setLang, T } from "./i18n.js";
@@ -96,8 +97,30 @@ const I = {
 
 
 
-// yt-dlp prefixes everything with "ERROR:"; the cell is narrow, the tooltip has it all.
-const shortError = (e) => String(e || "").replace(/^ERROR:\s*/i, "");
+// A download error in plain words (audit B): yt-dlp's text, matched to what
+// happened, why and what to do. The cell shows the short name; a tap on it
+// opens the sentence and the full text, with Retry beside it.
+const PROBLEMS = [
+  ["age", /confirm your age|age.restricted|inappropriate for some users/i],
+  ["private", /private video|is private/i],
+  ["geo", /not available in your country|geo.?restrict|in your country/i],
+  ["gone", /video unavailable|has been removed|no longer available|does not exist|HTTP Error 404|not found|terminated/i],
+  ["blocked", /HTTP Error 40[13]|forbidden|sign in to confirm|not a bot|challenge|HTTP Error 429|too many requests/i],
+  ["unsupported", /unsupported url|not a valid url/i],
+  ["noaudio", /requested format is not available|no video formats|no audio/i],
+  ["network", /unable to download webpage|urlopen error|name resolution|timed out|connection (refused|reset|aborted)|network is unreachable|getaddrinfo/i],
+  ["disk", /no space left|disk full|errno 28/i],
+  ["folder", /permission denied|read-only file system|errno 13/i],
+  ["convert", /ffmpeg|ffprobe|postprocess/i],
+  ["meta", /title and artist are required/i],
+];
+const rawError = (e) => String(e || "").replace(/^ERROR:\s*/i, "");
+function problemOf(error) {
+  const kind = (PROBLEMS.find(([, re]) => re.test(error || "")) || ["failed"])[0];
+  const [short, sentence] = T.dlProblem[kind];
+  return { kind, short, sentence };
+}
+const errOpen = new Set();   // rows whose error is spelled out
 
 // One status cell per state: a dot + label, then the actions that apply.
 function stateHtml(t) {
@@ -119,13 +142,27 @@ function stateHtml(t) {
     case "ingested":
       return ingestedHtml(t, act, cell);
     case "error":
-      return cell("st-error", esc(shortError(t.error)), act("retry", I.retry, T.retry, "go") + act("remove", I.x, T.remove), t.error);
+      return errorCell(t, act("retry", I.retry, T.retry, "go") + act("remove", I.x, T.remove), done);
     case "fetch_error":
-      return cell("st-error", esc(shortError(t.error) || T.needMeta),
-        act("download-one", I.dl, T.downloadOne, "go") + act("remove", I.x, T.remove), t.error);
+      return errorCell(t, act("download-one", I.dl, T.downloadOne, "go") + act("remove", I.x, T.remove), done);
     default: // staged
       return cell("st-ready", T.ready, act("download-one", I.dl, T.downloadOne, "go") + act("remove", I.x, T.remove));
   }
+}
+
+// A failed row: the problem's short name, a button that spells it out.
+function errorCell(t, acts, done) {
+  const p = problemOf(t.error);
+  const open = errOpen.has(t.id);
+  return `<div class="state st-error"><button type="button" class="state-label err-why" data-act="why"
+      aria-expanded="${open}" title="${esc(rawError(t.error))}">${esc(p.kind === "meta" ? T.needMeta : p.short)}</button>
+    <span class="row-acts">${acts}</span>${done}</div>`;
+}
+function errorMore(t) {
+  if (!["error", "fetch_error"].includes(t.status) || !errOpen.has(t.id)) return "";
+  const p = problemOf(t.error);
+  return `<div class="err-more" role="note"><p>${esc(p.sentence)}</p>
+    ${t.error ? `<p class="err-raw">${esc(rawError(t.error))}</p>` : ""}</div>`;
 }
 
 // Where a finished download is now, as the Library index says (issue #71).
@@ -181,6 +218,7 @@ function rowHtml(t) {
     <span class="dur">${fmtDur(t.duration)}</span>
     ${chips}
     ${stateHtml(t)}
+    ${errorMore(t)}
     ${t.status === "downloading" ? `<div class="row-progress" style="width:${t.progress || 0}%"></div>` : ""}
   </article>`;
 }
@@ -353,14 +391,14 @@ function showHealth() {
 
 
 async function addUrl(url) {
-  if (!/^https?:\/\//i.test(url)) { toast(T.notUrl); return null; }
+  if (!/^https?:\/\//i.test(url)) { toastError(T.notUrl); return null; }
   try {
     const res = await api("/api/tracks", { method: "POST", body: JSON.stringify({ url }) });
     if (res.duplicate) toast(T.duplicate);
     if (res.ids && res.ids.length) highlightId = res.ids[0];
     schedulePoll(150);
     return res;
-  } catch (e) { toast(e.message); return null; }
+  } catch (e) { toastError(e.message); return null; }
 }
 
 // The link field takes typed or pasted links; an empty field falls back to
@@ -412,7 +450,7 @@ async function startBatch(ids = null, force = false) {
     }
     batchTotal = res.count;
     schedulePoll(150);
-  } catch (e) { toast(e.message); }
+  } catch (e) { toastError(e.message); }
 }
 
 async function commitField(input) {
@@ -428,7 +466,7 @@ async function commitField(input) {
       method: "PATCH", body: JSON.stringify({ [field]: input.value }),
     });
     schedulePoll(200);
-  } catch (e) { toast(e.message); }
+  } catch (e) { toastError(e.message); }
 }
 
 list.addEventListener("input", (e) => {
@@ -468,7 +506,10 @@ list.addEventListener("click", async (e) => {
   const id = row?.dataset.id;
   const act = btn.dataset.act;
   try {
-    if (act === "collapse") {
+    if (act === "why") {
+      if (errOpen.has(id)) errOpen.delete(id); else errOpen.add(id);
+      render();
+    } else if (act === "collapse") {
       openId = null;
       render();
     } else if (act === "genre") {
@@ -500,7 +541,7 @@ list.addEventListener("click", async (e) => {
       const t = tracks.find((x) => x.id === id);
       if (t?.duplicate_of) openSheet(t.duplicate_of); // library.js: the track's sheet
     }
-  } catch (err) { toast(err.message); }
+  } catch (err) { toastError(err.message); }
 });
 
 // A finished download whose file is in the Library trash: put it back, asked
@@ -512,7 +553,7 @@ async function restoreDownload(t) {
     await api(`/api/library/${t.library_id}/restore`, { method: "POST" });
     toast(T.libRestored(t.title));
   } catch (e) {
-    toast(e.status === 409 ? T.libRestoreTaken : e.message);
+    toastError(e.status === 409 ? T.libRestoreTaken : e.message);
   }
   schedulePoll(150);
 }
@@ -527,7 +568,7 @@ function pickStagedCover(id) {
       try {
         await api(`/api/tracks/${id}`, { method: "PATCH", body: JSON.stringify({ cover_url: full }) });
         done();
-      } catch (err) { toast(err.message); }
+      } catch (err) { toastError(err.message); }
     },
     file: async (file) => {
       const fd = new FormData();
@@ -536,7 +577,7 @@ function pickStagedCover(id) {
         const res = await request(`/api/tracks/${id}/cover`, { method: "POST", body: fd });
         if (!res.ok) throw await errorOf(res);
         done();
-      } catch (err) { toast(err.message); }
+      } catch (err) { toastError(err.message); }
     },
   });
 }
@@ -554,8 +595,9 @@ async function openSettings() {
   save.disabled = true;
   gate(true);
   applyTheme(themePref);
+  settingsShown = null;
   panel.classList.remove("hidden");
-  try { settingsCache = await api("/api/settings"); } catch (e) { toast(e.message); return; }
+  try { settingsCache = await api("/api/settings"); } catch (e) { toastError(e.message); return; }
   if (panel.classList.contains("hidden")) return;
   $("#setFormat").value = settingsCache.output_format;
   $("#setConcurrency").value = settingsCache.concurrency;
@@ -564,9 +606,28 @@ async function openSettings() {
   $("#setLanguage").value = settingsCache.language;
   $("#setTrashDays").value = settingsCache.trash_days ?? 30;
   $("#setEditDays").value = settingsCache.edit_history_days ?? 30;
+  settingsShown = JSON.stringify(settingsForm());
   save.disabled = false;
   gate(false);
 }
+
+// What Save would send. An empty days field keeps the current value (JSON
+// drops undefined).
+function settingsForm() {
+  return {
+    output_format: $("#setFormat").value,
+    concurrency: Number($("#setConcurrency").value) || 2,
+    filename_template: $("#setTemplate").value,
+    library_root: $("#setLibrary").value,
+    language: $("#setLanguage").value,
+    trash_days: days("#setTrashDays"),
+    edit_history_days: days("#setEditDays"),
+  };
+}
+// The form as it was filled in; closing with a change asks first (audit C).
+let settingsShown = null;
+guardClose($("#settingsModal"), () => !settingsShown || JSON.stringify(settingsForm()) === settingsShown
+  || askConfirm(T.discardAsk, T.discard, T.keepEditing, { danger: true }));
 
 // A number of days from a settings field; empty means "keep the current value".
 function days(sel) {
@@ -576,23 +637,11 @@ function days(sel) {
 
 $("#btnSaveSettings").addEventListener("click", async () => {
   try {
-    const data = await api("/api/settings", {
-      method: "PUT",
-      body: JSON.stringify({
-        output_format: $("#setFormat").value,
-        concurrency: Number($("#setConcurrency").value) || 2,
-        filename_template: $("#setTemplate").value,
-        library_root: $("#setLibrary").value,
-        language: $("#setLanguage").value,
-        // An empty field keeps the current value (JSON drops undefined).
-        trash_days: days("#setTrashDays"),
-        edit_history_days: days("#setEditDays"),
-      }),
-    });
+    const data = await api("/api/settings", { method: "PUT", body: JSON.stringify(settingsForm()) });
     $("#settingsModal").classList.add("hidden");
     toast(T.saved);
     applyLang(data.language);
-  } catch (e) { toast(e.message); }
+  } catch (e) { toastError(e.message); }
 });
 
 $("#btnPurgeCompleted").addEventListener("click", async () => {
@@ -624,7 +673,7 @@ async function loadPicker(path) {
     res = await api(`/api/fs/list?path=${encodeURIComponent(path)}`);
   } catch (e) {
     if (path) { loadPicker(""); return; } // unreachable path -> fall back to roots
-    toast(e.message);
+    toastError(e.message);
     return;
   }
   picker.cur = res.path;
@@ -653,25 +702,6 @@ document.querySelectorAll("[data-pick]").forEach((btn) =>
   btn.addEventListener("click", (e) => { e.preventDefault(); openPicker(btn.dataset.pick); }));
 
 // --------------------------------------------------------------- wire up
-// A tap on the backdrop closes a modal, but only when the press started there
-// too: selecting a field's text and letting go outside the card is not a close.
-document.querySelectorAll(".modal").forEach((m) => {
-  let pressedBackdrop = false;
-  m.addEventListener("pointerdown", (e) => { pressedBackdrop = e.target === m; });
-  m.addEventListener("click", (e) => {
-    const backdrop = e.target === m && pressedBackdrop;
-    pressedBackdrop = false;
-    if (backdrop || e.target.closest("[data-close]")) m.classList.add("hidden");
-  });
-});
-document.addEventListener("keydown", (e) => {
-  if (e.key !== "Escape") return;
-  // the question on top goes first; what it was asked over stays open
-  const ask = $("#confirmModal");
-  if (!ask.classList.contains("hidden")) { ask.classList.add("hidden"); return; }
-  document.querySelectorAll(".modal").forEach((m) => m.classList.add("hidden"));
-});
-
 $("#addForm").addEventListener("submit", (e) => { e.preventDefault(); addFromField(); });
 // Pasting a link into the field adds it straight away.
 $("#urlInput").addEventListener("paste", (e) => {

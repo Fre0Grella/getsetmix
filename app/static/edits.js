@@ -10,7 +10,7 @@
      progress, *Stop*, the outcome, *Try again* and *Undo*. Closing during
      the apply leaves it running, and a toast says when it is done.
    The History lists past edits, each with Undo while it can be undone. */
-import { $, api, errorOf, esc, libRules, narrow, request, toast, toastAction } from "./core.js";
+import { $, api, errorOf, esc, libRules, narrow, request, toast, toastAction, toastError } from "./core.js";
 import { lang, num, plural, serverError, STR, T } from "./i18n.js";
 import { cleanupOpen, cleanupReset, cleanupSetId, cleanupSteps } from "./cleanup.js";
 import { addSelAction, libChanged, selection } from "./library.js";
@@ -382,7 +382,7 @@ async function edUpload(r, file) {
     r.source = (await res.json()).source;
   } catch (err) {
     r.fileName = "";
-    toast(err.message);
+    toastError(err.message);
   } finally {
     r.uploading = false;
     edRowPaint(r, ".ed-file-in");
@@ -501,16 +501,23 @@ $("#edNext").addEventListener("click", async () => {
     await edShow(edit);
     $("#edApply").focus();
   } catch (err) {
-    toast(err.message);   // step 1 stays as it was
+    toastError(err.message);   // step 1 stays as it was
   } finally {
     Ed.busy = false;
     if (modal.dataset.step === "1") $("#edNext").disabled = !(Ed.dry && Ed.dry.counts.changes);
   }
 });
-$("#edBack").addEventListener("click", () => {
+function edBackToWhat() {
   edReset();
   edStep(1);
   $("#edNext").disabled = !(Ed.dry && Ed.dry.counts.changes);
+}
+$("#edBack").addEventListener("click", edBackToWhat);
+// The phone's Back button on step 2 is the Back button; elsewhere it closes.
+modal.addEventListener("layer-back", (e) => {
+  if (modal.dataset.step !== "2") return;
+  e.preventDefault();
+  edBackToWhat();
 });
 
 // ------------------------------------------------------ 2 Check, 3 Done
@@ -635,7 +642,7 @@ async function edKeep(what, keep) {
     await edList(Ed.edit);
     return true;
   } catch (err) {
-    toast(err.message);
+    toastError(err.message);
     return false;
   }
 }
@@ -713,7 +720,7 @@ async function edFollow(id) {
   if (modal.classList.contains("hidden")) {
     const said = [T.edEdited(edit.progress.files_done), edit.progress.files_failed && T.edFailed(edit.progress.files_failed)]
       .filter(Boolean).join(" · ");
-    if (edit.undoable) toastAction(said, T.edUndo, () => edUndoStart(id).then((u) => edHistoryFollow(u.id)).catch((err) => toast(err.message)));
+    if (edit.undoable) toastAction(said, T.edUndo, () => edUndoStart(id).then((u) => edHistoryFollow(u.id)).catch((err) => toastError(err.message)));
     else toast(said);
     return;
   }
@@ -739,7 +746,7 @@ $("#edApply").addEventListener("click", async () => {
     edProgress(Ed.edit);
     edFollow(edit.id);
   } catch (err) {
-    toast(err.message);
+    toastError(err.message);
     btn.disabled = false;
   } finally {
     Ed.busy = false;
@@ -754,7 +761,7 @@ $("#edStop").addEventListener("click", async () => {
   try {
     await api(`/api/library/edits/${edit.id}/cancel`, { method: "POST" });
     toast(T.edStopping);
-  } catch (err) { toast(err.message); } finally { $("#edStop").disabled = false; }
+  } catch (err) { toastError(err.message); } finally { $("#edStop").disabled = false; }
 });
 
 // Undo: a new edit that writes the old values back, followed like an apply.
@@ -776,7 +783,7 @@ $("#edUndo").addEventListener("click", async () => {
     edProgress(Ed.edit);
     edFollow(Ed.edit.id);
   } catch (err) {
-    toast(err.message);
+    toastError(err.message);
     $("#edUndo").disabled = false;
   } finally {
     Ed.busy = false;
@@ -806,7 +813,7 @@ async function edHistory() {
     const page = await api("/api/library/edits?limit=50");
     $("#edHistoryList").innerHTML = page.items.map(edLineHtml).join("");
     $("#edHistoryEmpty").classList.toggle("hidden", page.items.length > 0);
-  } catch (err) { toast(err.message); }
+  } catch (err) { toastError(err.message); }
 }
 
 // Wait for an undo started outside the dialog, then say how it went.
@@ -817,7 +824,7 @@ async function edHistoryFollow(id) {
     const p = e.progress;
     toast([p.files_done && T.edDone(p.files_done), p.files_failed && T.edFailed(p.files_failed),
       p.files_conflict && T.edConflict(p.files_conflict)].filter(Boolean).join(" ") || T.edNothing);
-  } catch (err) { toast(err.message); }
+  } catch (err) { toastError(err.message); }
   libChanged();
   if (!histModal.classList.contains("hidden")) edHistory();
 }
@@ -834,7 +841,7 @@ $("#edHistoryList").addEventListener("click", async (e) => {
     const started = await edUndoStart(Number(btn.dataset.undo));
     edHistoryFollow(started.id);
   } catch (err) {
-    toast(err.message);
+    toastError(err.message);
     btn.disabled = false;
   }
 });

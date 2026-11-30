@@ -53,6 +53,15 @@ body.view-library .engine-banner { display: none !important; }
   font: inherit; font-weight: 700; cursor: pointer;
 }
 .toast-act:hover { background: color-mix(in oklch, var(--bg) 26%, transparent); }
+/* An error stays until its ✕ (audit F): red, and its text wraps. */
+.toast.toast--error { padding-left: 14px; box-shadow: inset 4px 0 0 var(--danger), var(--shadow); }
+.toast--error .toast-msg { white-space: normal; overflow: visible; }
+.toast-x {
+  flex: none; display: grid; place-items: center; width: 32px; height: 32px; margin: -6px -8px -6px 0;
+  border: 0; border-radius: 8px; background: none; color: inherit; cursor: pointer;
+}
+.toast-x svg { width: 18px; height: 18px; }
+.toast-x:hover { background: color-mix(in oklch, var(--bg) 18%, transparent); }
 
 /* ----------------------------------------- sort, genre chips and folders */
 .lib-sort { display: inline-flex; gap: 6px; }
