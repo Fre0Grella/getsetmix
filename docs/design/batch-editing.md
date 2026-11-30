@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| **Status** | approved by the maintainer on 2026-11-14. The decisions are in [section 6](#6-decisions-and-open-questions); three questions there wait for a check against a real Rekordbox. Section [4.10](#410-the-edit-flow-redesigned-approved-2026-11-27), the redesigned edit flow, was approved on 2026-11-27 |
+| **Status** | approved by the maintainer on 2026-11-14. The decisions are in [section 6](#6-decisions-and-open-questions); three questions there wait for a check against a real Rekordbox. Section [4.10](#410-the-edit-flow-redesigned-approved-2026-11-27), the redesigned edit flow, was approved on 2026-11-27 and is implemented ([#108](https://github.com/Fre0Grella/getsetmix/issues/108)) |
 | **Issues** | design [#20](https://github.com/Fre0Grella/getsetmix/issues/20), roadmap [#12](https://github.com/Fre0Grella/getsetmix/issues/12) |
 | **Depends on** | the [Library module](library.md) ([#19](https://github.com/Fre0Grella/getsetmix/issues/19)), approved on 2026-11-14 |
 | **Date** | 2026-11-13 |
@@ -1009,7 +1009,8 @@ cannot disagree.
 
 ### 4.10 The edit flow, redesigned (approved 2026-11-27)
 
-**Status: approved** by the maintainer on 2026-11-27. It replaces the
+**Status: implemented** ([#108](https://github.com/Fre0Grella/getsetmix/issues/108), as built in
+[8.1](#81-as-built)); approved by the maintainer on 2026-11-27. It replaces the
 desktop panel and the phone sheet of [4.3](#43-preview) as built (slices 2
 to 7). Why: the maintainer found *Edit tags* "not intuitive". The review
 (interaction-design skill, 2026-11-27) found:
@@ -1429,3 +1430,40 @@ hardening (the parts that need no real Rekordbox):
   app's tests on Linux).
 - Still open: the manual checklist above, against a copy of a real
   Rekordbox library, and the two questions of section 6 it answers.
+
+**The edit flow of 4.10** ([#108](https://github.com/Fre0Grella/getsetmix/issues/108)),
+one dialog in three steps on every screen:
+
+- `POST /api/library/edits` with `"dry": true` answers `200`
+  `{"dry": true, "counts", "first"}`: the counts of a preview (with
+  `by_state`) and its first 3 changes in the shape of `/changes`, without an
+  `id`; nothing is stored. It checks the request like a preview (`400`,
+  `404`, `413`).
+- `GET /api/library/facets` with `ids` (comma-separated) or with
+  `values=true` and the list's filter (`q`, `genre`, `folder`, `artist`,
+  `problem`) answers `{"tracks", "fields": {field: {"values", "empty",
+  "distinct"}}}` over the present tracks: the 5 commonest values of each
+  editable field with their counts. `values=true` is needed because a
+  view without a filter would otherwise ask for the plain facets. The
+  dialog sends `ids` up to 1,000 tracks (the length of a URL) and the filter
+  for *Select all*; past that it shows no hint.
+- Step 1 opens on the two choices, *Clean up* first. *Clean up* shows one
+  card per cleanup (rule set), the first picked; *Customise* opens its rules
+  as the Cleanup tab did. *Change fields* starts with *Set Genre to …*;
+  *Replace … in*, *Add … before/after* and *Clear* follow 4.10, and *Set
+  Cover to [Choose an image]* or *Clear Cover* are the cover's rows. *Add*
+  puts a space between the text and the value unless one was typed. A row
+  that is not written out yet (no value, a year that is not one, an image
+  still on its way) is left out of the summary; a wrong year is marked.
+- The image of *Set Cover* is uploaded when it is chosen, so the live
+  summary counts it.
+- The live summary waits 500 ms after the last change; an older answer is
+  dropped. It stays in view at the foot of the step; a phone shows the count
+  and one change. *Next* makes the stored preview; an error leaves step 1 as
+  it was.
+- The choice of "the selected tracks or the whole view" is gone: *Select
+  all* (#107) is the whole view.
+- Closing the dialog while it writes leaves the apply running: a toast says
+  *Editing N tracks…*, then *Edited N tracks* with *Undo*.
+- Checked in Chromium at 360 px and 1280 px, light and dark, English and
+  Italian.

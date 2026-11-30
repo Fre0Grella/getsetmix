@@ -69,6 +69,7 @@ TAG_FIELDS = ("title", "artist", "album", "genre", "comment")
 BULK_ACTIONS = ("delete", "restore", "set_genre")
 ARTIST_MARK = "\x1f"        # between the names in the `artists` column
 MAX_SELECTION = 10_000      # tracks one bulk request or one batch edit may name
+HELD_SHOWN = 5              # values of a field the *Now:* hint of the edit dialog lists
 TRASH_DIR = ".trash"      # inside the root; the dot keeps it out of the walk and the link
 DAY = 24 * 3600
 
@@ -1151,6 +1152,39 @@ class Library:
                           for s in names.values()), key=lambda a: (-a["count"], a["name"].casefold()))
         return {"rev": rev, "genres": genres, "folders": folders, "artists": artists,
                 "problems": [{"id": p, "count": n} for p, n in problems.items()]}
+
+    def held(self, ids: list[int] | None = None, **view) -> dict:
+        """What the present tracks of a selection hold now, per editable field
+        (batch-editing design 4.10, the *Now:* hint): the commonest values
+        with their counts, how many are empty, how many values differ. The
+        tracks are the ids given, or those a filter of the list matches."""
+        if ids is not None:
+            ids = check_ids(ids)
+        found: list[dict] = []
+        with self.db.transaction() as conn:
+            if ids is None:
+                where, params = self._where(view.get("q"), view.get("genre"), view.get("folder"),
+                                            "present", view.get("artist"), view.get("problem"))
+                found = [dict(r) for r in conn.execute(
+                    f"SELECT {', '.join(tagger.EDIT_FIELDS)} FROM library_files "
+                    f"WHERE {' AND '.join(where)}", params)]
+            else:
+                for start in range(0, len(ids), 500):
+                    chunk = ids[start:start + 500]
+                    found += [dict(r) for r in conn.execute(
+                        f"SELECT {', '.join(tagger.EDIT_FIELDS)} FROM library_files "
+                        f"WHERE state = 'present' AND id IN ({', '.join('?' for _ in chunk)})",
+                        chunk)]
+        fields = {}
+        for f in tagger.EDIT_FIELDS:
+            counts: dict = {}
+            for r in found:
+                if r[f] not in (None, ""):
+                    counts[r[f]] = counts.get(r[f], 0) + 1
+            top = sorted(counts.items(), key=lambda kv: (-kv[1], str(kv[0]).casefold()))
+            fields[f] = {"values": [{"value": v, "count": n} for v, n in top[:HELD_SHOWN]],
+                         "empty": len(found) - sum(counts.values()), "distinct": len(counts)}
+        return {"tracks": len(found), "fields": fields}
 
     @staticmethod
     def _where(q: str | None, genre: str | None, folder: str | None, state: str,

@@ -1,14 +1,19 @@
-/* GetSetMix: batch editing (docs/design/batch-editing.md 4.3, 4.4), the first
-   slice: one field for the selected tracks. The bulk bar's *Edit tags* opens
-   a panel; *Preview* asks the server for the changes, which it stores, and
-   lists them; *Apply* writes exactly those, one file at a time, and the panel
-   follows the progress. Files that failed can be tried again; a file changed
-   meanwhile is left alone and said so. *Undo* writes the old values back,
-   from the panel or from the History (slice 3). Loaded by app.js. */
-import { $, api, errorOf, esc, libRules, narrow, request, toast } from "./core.js";
+/* GetSetMix: batch editing (docs/design/batch-editing.md 4.3, 4.4, 4.10).
+   The bulk bar's *Edit tags* opens one dialog in three steps, the same on a
+   phone (a sheet) and a computer (centred):
+   1 What: a cleanup (cleanup.js) or changes to fields written as sentences
+     (*Set Genre to …*), with what the tracks hold now under each and a live
+     summary: a dry run of the server, nothing stored;
+   2 Check: *Next* stores the preview; its changes, grouped by track, each
+     one can be left out;
+   3 Done: *Apply* writes exactly those, one file at a time, with the
+     progress, *Stop*, the outcome, *Try again* and *Undo*. Closing during
+     the apply leaves it running, and a toast says when it is done.
+   The History lists past edits, each with Undo while it can be undone. */
+import { $, api, errorOf, esc, libRules, narrow, request, toast, toastAction } from "./core.js";
 import { lang, num, plural, serverError, STR, T } from "./i18n.js";
-import { cleanupOpen, cleanupSetId, cleanupSteps, quickSets } from "./cleanup.js";
-import { addSelAction, libChanged, libView, selection } from "./library.js";
+import { cleanupOpen, cleanupReset, cleanupSetId, cleanupSteps } from "./cleanup.js";
+import { addSelAction, libChanged, selection } from "./library.js";
 
 const SKIP_IT = {
   "read-only format": "formato in sola lettura", "damaged file": "file danneggiato",
@@ -17,27 +22,29 @@ const SKIP_IT = {
 };
 Object.assign(STR.en, {
   edEditTags: "Edit tags",
-  edTitle: (n) => plural(n, "Edit tags of 1 track", "Edit tags of {n} tracks"),
-  edPreview: "Preview",
-  edOps: { leave: "Leave as it is", set: "Set to", clear: "Clear", prepend: "Add before",
-    append: "Add after", replace: "Replace" },
-  edValuePh: "New value", edFind: "Find", edWith: "Replace with",
+  edTitle: (n) => plural(n, "Edit 1 track", "Edit {n} tracks"),
+  edStep: { 1: "1 of 3 · What", 2: "2 of 3 · Check", 3: "3 of 3 · Done" },
+  edModeCleanup: "Clean up", edModeCleanupHint: "Tidy titles, artists and genres with a set of rules",
+  edModeFields: "Change fields", edModeFieldsHint: "Set, replace, add or clear a value",
+  edVerbWord: "What to do", edFieldWord: "Which field", edWhereWord: "Where",
+  edVerb: { set: "Set", replace: "Replace", add: "Add", clear: "Clear" },
+  edTo: "to", edIn: "in", edWith: "with", edWhere: { before: "before", after: "after" },
+  edValuePh: "New value", edFind: "Text to find", edWithPh: "New text", edAddPh: "Text to add",
   edWord: "Whole words", edCase: "Match case",
-  edScopeIds: (n) => plural(n, "The selected track", "The {n} selected tracks"),
-  edScopeAll: (n) => plural(n, "The 1 track in this view", "All {n} tracks in this view"),
-  edPickOne: "Choose a change for at least one field.",
-  edCover: "Cover", edCoverOps: { leave: "Leave as it is", set_cover: "New image", clear_cover: "Remove" },
-  edCoverPick: "Image for the cover", edCoverNeeded: "Choose an image for the cover.",
+  edAddRow: "+ Add a change", edRemoveRow: "Remove this change",
+  edNow: "Now:", edEmpty: "empty", edMoreValues: (n) => plural(n, "1 more", "{n} more"),
+  edCover: "Cover", edCoverPick: "Choose an image", edUploading: "Sending the image…",
   edCoverNew: "new image", edCoverNone: "no cover", edCoverHad: "its cover",
-  edStep: { 1: "1 of 3 · What", 2: "2 of 3 · Check", 3: "3 of 3 · Apply" },
-  edQuickTitle: "Clean up with a rule set", edOrField: "Or change fields", edBack: "Back",
+  edLiveEmpty: "Write a change to see what it does.", edCounting: "Counting the changes…",
+  edNext: "Next", edBack: "Back",
   edStop: "Stop", edStopping: "Stopping after the file being written…",
   edStopped: "Stopped. Apply again to carry on, or undo what was written.",
   edAll: "All", edWarned: "With a warning", edKeepTrack: "Keep this track in the edit",
   edKeepChange: "Keep this change",
   edResend: (t, mb) => `${plural(t, "Each paired computer downloads 1 track again", "Each paired computer downloads {n} tracks again")} (${mb} MB).`,
   edCounts: (c, t) => `${plural(c, "1 change", "{n} changes")} on ${plural(t, "1 track", "{n} tracks")}`,
-  edNothing: "Nothing to change: the selected tracks already hold this value.",
+  edNothing: "Nothing to change: the tracks already hold this.",
+  edNothingLeft: "Nothing left to write",
   edUnchanged: (n) => plural(n, "1 track already holds it.", "{n} tracks already hold it."),
   edSkipped: (list) => `Left out: ${list}.`,
   edWhy: (r) => r,
@@ -48,6 +55,8 @@ Object.assign(STR.en, {
   edFailed: (n) => plural(n, "1 file could not be written.", "{n} files could not be written."),
   edConflict: (n) => plural(n, "1 file changed meanwhile and was left as it is.",
     "{n} files changed meanwhile and were left as they are."),
+  edEditing: (n) => plural(n, "Editing 1 track…", "Editing {n} tracks…"),
+  edEdited: (n) => plural(n, "Edited 1 track", "Edited {n} tracks"),
   edMore: (n) => plural(n, "and 1 more change", "and {n} more changes"),
   edWarn: { would_empty: "it would be empty: left out", too_long: "longer than 255 characters: left out",
     merges_values: "the file holds several values; they become this one" },
@@ -61,27 +70,29 @@ Object.assign(STR.en, {
 });
 Object.assign(STR.it, {
   edEditTags: "Modifica tag",
-  edTitle: (n) => plural(n, "Modifica i tag di 1 brano", "Modifica i tag di {n} brani"),
-  edPreview: "Anteprima",
-  edOps: { leave: "Lascia com'è", set: "Imposta a", clear: "Svuota", prepend: "Aggiungi prima",
-    append: "Aggiungi dopo", replace: "Sostituisci" },
-  edValuePh: "Nuovo valore", edFind: "Trova", edWith: "Sostituisci con",
+  edTitle: (n) => plural(n, "Modifica 1 brano", "Modifica {n} brani"),
+  edStep: { 1: "1 di 3 · Cosa", 2: "2 di 3 · Controlla", 3: "3 di 3 · Fatto" },
+  edModeCleanup: "Pulisci", edModeCleanupHint: "Sistema titoli, artisti e generi con un insieme di regole",
+  edModeFields: "Cambia i campi", edModeFieldsHint: "Imposta, sostituisci, aggiungi o svuota un valore",
+  edVerbWord: "Cosa fare", edFieldWord: "Quale campo", edWhereWord: "Dove",
+  edVerb: { set: "Imposta", replace: "Sostituisci", add: "Aggiungi", clear: "Svuota" },
+  edTo: "a", edIn: "in", edWith: "con", edWhere: { before: "prima di", after: "dopo" },
+  edValuePh: "Nuovo valore", edFind: "Testo da trovare", edWithPh: "Nuovo testo", edAddPh: "Testo da aggiungere",
   edWord: "Parole intere", edCase: "Maiuscole uguali",
-  edScopeIds: (n) => plural(n, "Il brano selezionato", "I {n} brani selezionati"),
-  edScopeAll: (n) => plural(n, "L'unico brano di questa vista", "Tutti i {n} brani di questa vista"),
-  edPickOne: "Scegli una modifica per almeno un campo.",
-  edCover: "Copertina", edCoverOps: { leave: "Lascia com'è", set_cover: "Nuova immagine", clear_cover: "Togli" },
-  edCoverPick: "Immagine per la copertina", edCoverNeeded: "Scegli un'immagine per la copertina.",
+  edAddRow: "+ Aggiungi una modifica", edRemoveRow: "Togli questa modifica",
+  edNow: "Ora:", edEmpty: "vuoto", edMoreValues: (n) => plural(n, "un altro", "altri {n}"),
+  edCover: "Copertina", edCoverPick: "Scegli un'immagine", edUploading: "Invio dell'immagine…",
   edCoverNew: "nuova immagine", edCoverNone: "nessuna copertina", edCoverHad: "la sua copertina",
-  edStep: { 1: "1 di 3 · Cosa", 2: "2 di 3 · Controlla", 3: "3 di 3 · Applica" },
-  edQuickTitle: "Pulisci con un insieme di regole", edOrField: "Oppure cambia dei campi", edBack: "Indietro",
+  edLiveEmpty: "Scrivi una modifica per vedere cosa fa.", edCounting: "Conto le modifiche…",
+  edNext: "Avanti", edBack: "Indietro",
   edStop: "Ferma", edStopping: "Mi fermo dopo il file che sto scrivendo…",
   edStopped: "Fermata. Applica di nuovo per continuare, o annulla quello che è stato scritto.",
   edAll: "Tutte", edWarned: "Con un avviso", edKeepTrack: "Tieni questo brano nella modifica",
   edKeepChange: "Tieni questa modifica",
   edResend: (t, mb) => `${plural(t, "Ogni computer abbinato riscarica 1 brano", "Ogni computer abbinato riscarica {n} brani")} (${mb} MB).`,
   edCounts: (c, t) => `${plural(c, "1 modifica", "{n} modifiche")} su ${plural(t, "1 brano", "{n} brani")}`,
-  edNothing: "Niente da cambiare: i brani selezionati hanno già questo valore.",
+  edNothing: "Niente da cambiare: i brani hanno già questo.",
+  edNothingLeft: "Non resta niente da scrivere",
   edUnchanged: (n) => plural(n, "1 brano lo ha già.", "{n} brani lo hanno già."),
   edSkipped: (list) => `Esclusi: ${list}.`,
   edWhy: (r) => SKIP_IT[r] || r,
@@ -92,6 +103,8 @@ Object.assign(STR.it, {
   edFailed: (n) => plural(n, "1 file non è stato scritto.", "{n} file non sono stati scritti."),
   edConflict: (n) => plural(n, "1 file è cambiato nel frattempo ed è rimasto com'era.",
     "{n} file sono cambiati nel frattempo e sono rimasti com'erano."),
+  edEditing: (n) => plural(n, "Modifica di 1 brano…", "Modifica di {n} brani…"),
+  edEdited: (n) => plural(n, "Modificato 1 brano", "Modificati {n} brani"),
   edMore: (n) => plural(n, "e un'altra modifica", "e altre {n} modifiche"),
   edWarn: { would_empty: "resterebbe vuoto: escluso", too_long: "più lungo di 255 caratteri: escluso",
     merges_values: "il file ha più valori; diventano questo" },
@@ -104,211 +117,407 @@ Object.assign(STR.it, {
   edLineGone: "Non si può più annullare",
 });
 
-const SHOWN = 500;        // changes listed in the panel; the rest are counted
+const SHOWN = 500;        // changes listed in step 2; the rest are counted
 const POLL_MS = 600;      // how often the progress of an apply is read
+const LIVE_MS = 500;      // the live summary waits this long after the last change
+const HELD_IDS = 1000;    // past this many ids the *Now:* hint is not asked for (a URL's length)
 const FIELD_LABEL = { title: "libTitle", artist: "libArtist", album: "album", genre: "genre",
   year: "libYear", comment: "libComment", cover: "edCover" };
+const FIELDS = ["title", "artist", "album", "genre", "year", "comment"];
+const TEXT = ["title", "artist", "album", "genre", "comment"];
+// Which fields each verb takes, as the server's operations allow them: the
+// title and the artist cannot be cleared, the year is only set or cleared.
+const VERB_FIELDS = { set: [...FIELDS, "cover"], replace: TEXT, add: TEXT,
+  clear: ["album", "genre", "year", "comment", "cover"] };
+const VERBS = ["set", "replace", "add", "clear"];
 
 const modal = $("#edModal");
-const FIELDS = ["title", "artist", "album", "genre", "year", "comment"];
-// Which operations each field takes, as the server's rules allow them.
-const FIELD_OPS = { title: ["set", "prepend", "append", "replace"], artist: ["set", "prepend", "append", "replace"],
-  album: ["set", "clear", "prepend", "append", "replace"], genre: ["set", "clear", "prepend", "append", "replace"],
-  year: ["set", "clear"], comment: ["set", "clear", "prepend", "append", "replace"] };
-const Ed = { ids: [], all: false, count: 0, view: null, edit: null, timer: null, busy: false, tab: "fields",
-  items: [], filter: "all", phone: false };
+const Ed = { sel: null, count: 0, mode: "", rows: [], held: null, row: 0, seq: 0, gen: 0, liveTimer: null,
+  dry: null, liveError: "", edit: null, busy: false, items: [], filter: "all", phone: false };
 
-// On a phone the panel is a sheet in three steps (design 4.3): 1 what to
-// change, 2 the cards to check, 3 the apply. The desktop shows it all at once.
+const fieldName = (f) => T[FIELD_LABEL[f]] || f;
+const edSelection = () => (Ed.sel.all ? { filter: Ed.sel.filter } : { ids: Ed.sel.ids });
+
+// ------------------------------------------------------------ the steps
 function edStep(n) {
   modal.dataset.step = String(n);
   $("#edStep").textContent = T.edStep[n];
   modal.querySelector(".modal-body").scrollTop = 0;
 }
 
+// What steps 2 and 3 showed goes; step 1 is kept.
 function edReset() {
-  clearTimeout(Ed.timer);
   Ed.edit = null;
-  $("#edPreview").classList.add("hidden");
-  $("#edApply").classList.add("hidden");
-  $("#edUndo").classList.add("hidden");
-  $("#edResult").classList.add("hidden");
-  $("#edProgress").classList.add("hidden");
+  for (const id of ["#edApply", "#edUndo", "#edResult", "#edProgress", "#edStop"]) $(id).classList.add("hidden");
   $("#edList").innerHTML = "";
   $("#edFilter").innerHTML = "";
   Ed.items = [];
   Ed.filter = "all";
 }
 
-// Fields or Cleanup: the preview is made from the tab that shows.
-function edTab(tab) {
-  Ed.tab = tab;
-  document.querySelectorAll(".ed-tab").forEach((b) => b.setAttribute("aria-selected", String(b.dataset.tab === tab)));
-  $("#edFields").classList.toggle("hidden", tab !== "fields");
-  $("#edCleanup").classList.toggle("hidden", tab !== "cleanup");
-  if (tab === "cleanup") cleanupOpen();
-  if (Ed.edit && Ed.edit.state === "preview") edReset();
-}
-document.querySelectorAll(".ed-tab").forEach((b) => b.addEventListener("click", () => edTab(b.dataset.tab)));
-$("#edCleanup").addEventListener("cleanup-change", () => { if (Ed.edit && Ed.edit.state === "preview") edReset(); });
-
-// One row per field (design 4.3, the Fields tab): what to do, and its inputs.
-function edRows() {
-  $("#edFields").innerHTML = FIELDS.map((f) => {
-    const name = T[FIELD_LABEL[f]];
-    const ops = ["leave", ...FIELD_OPS[f]].map((op) => `<option value="${op}">${esc(T.edOps[op])}</option>`).join("");
-    const extra = f === "genre" ? ' list="genres"' : f === "year" ? ' inputmode="numeric" maxlength="4"' : "";
-    return `<div class="ed-frow" data-field="${f}" data-op="leave">
-      <span class="ed-fname">${esc(name)}</span>
-      <select class="ed-select ed-op" aria-label="${esc(name)}">${ops}</select>
-      <div class="ed-args">
-        <input class="ed-v" type="text" spellcheck="false" placeholder="${esc(T.edValuePh)}" aria-label="${esc(`${name}: ${T.edValuePh}`)}"${extra} />
-        <input class="ed-find" type="text" spellcheck="false" placeholder="${esc(T.edFind)}" aria-label="${esc(`${name}: ${T.edFind}`)}" />
-        <input class="ed-with" type="text" spellcheck="false" placeholder="${esc(T.edWith)}" aria-label="${esc(`${name}: ${T.edWith}`)}" />
-        <label class="ed-check"><input class="ed-word" type="checkbox" /> ${esc(T.edWord)}</label>
-        <label class="ed-check"><input class="ed-case" type="checkbox" /> ${esc(T.edCase)}</label>
-      </div>
-    </div>`;
-  }).join("") + `<div class="ed-frow" data-field="cover" data-op="leave">
-      <span class="ed-fname">${esc(T.edCover)}</span>
-      <select class="ed-select ed-op" aria-label="${esc(T.edCover)}">${["leave", "set_cover", "clear_cover"]
-    .map((op) => `<option value="${op}">${esc(T.edCoverOps[op])}</option>`).join("")}</select>
-      <div class="ed-args"><input class="ed-file-in" type="file" accept="image/jpeg,image/png,image/webp" aria-label="${esc(T.edCoverPick)}" /></div>
-    </div>`;
-}
-
 function edOpen() {
   const sel = selection();
   if (!sel.count) return;
-  Object.assign(Ed, { ids: sel.ids, all: sel.all, count: sel.count });
-  Ed.view = libView();
+  Object.assign(Ed, { sel, count: sel.count, mode: "", rows: [], held: null, dry: null, liveError: "" });
+  Ed.seq += 1;   // answers still on their way are for the dialog that was
+  Ed.gen += 1;
+  clearTimeout(Ed.liveTimer);
   edReset();
+  cleanupReset();
   $("#edTitle").textContent = T.edTitle(Ed.count);
-  // The whole view is offered when it holds more than the selection: one
-  // request, resolved by the server, however long the list.
-  const more = !Ed.all && Ed.view.total > Ed.ids.length;   // "Select all" already is the view
-  $("#edScope").classList.toggle("hidden", !more);
-  $('#edScope input[value="ids"]').checked = true;
-  edScopeTexts();
-  edRows();
-  edTab("fields");
   Ed.phone = narrow.matches;
   modal.classList.toggle("ed-phone", Ed.phone);
+  edMode("");
   edStep(1);
   modal.classList.remove("hidden");
-  if (Ed.phone) edQuick();
-  else $("#edFields .ed-op").focus();
+  modal.querySelector(".ed-choice").focus();
+  edHeld();
 }
 
-// Step 1 on a phone: every rule set, one tap each, its rules named under it.
-async function edQuick() {
+// Clean up or Change fields: the step shows only the one picked.
+function edMode(mode) {
+  Ed.mode = mode;
+  Ed.dry = null;   // a summary of the other choice says nothing about this one
+  Ed.liveError = "";
+  $("#edWhat").dataset.mode = mode;
+  modal.querySelectorAll(".ed-choice").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.mode === mode)));
+  if (mode === "cleanup") {   // its cleanup-change starts the live summary
+    $("#edLive").classList.add("is-loading");
+    $("#edLiveCounts").textContent = T.edCounting;
+    $("#edLiveFirst").innerHTML = "";
+    $("#edNext").disabled = true;
+    cleanupOpen();
+  }
+  if (mode === "fields") {
+    if (!Ed.rows.length) edAddRow();
+    else edRowsPaint();
+    edLiveSoon();
+  }
+  if (!mode) edLivePaint();
+}
+modal.querySelectorAll(".ed-choice").forEach((b) => b.addEventListener("click", () => {
+  if (Ed.mode === b.dataset.mode) return;
+  edMode(b.dataset.mode);
+  if (b.dataset.mode === "fields") $("#edRows .ed-s:last-child input, #edRows .ed-s:last-child select")?.focus();
+}));
+$("#edCleanup").addEventListener("cleanup-change", () => { if (Ed.mode === "cleanup") edLiveSoon(); });
+
+// ----------------------------------------------- the sentences (fields)
+function edNewRow() {
+  Ed.row += 1;
+  return { id: Ed.row, verb: "set", field: "genre", value: "", find: "", with: "", word: false, kase: false,
+    where: "after", source: null, fileName: "", uploading: false };
+}
+
+function edAddRow() {
+  Ed.rows.push(edNewRow());
+  edRowsPaint();
+  edLiveSoon();
+}
+
+const edRowOf = (el) => Ed.rows.find((r) => r.id === Number(el.closest(".ed-s").dataset.row));
+
+function edInput(cls, value, ph, extra = "") {
+  return `<input class="ed-in ${cls}" type="text" spellcheck="false" value="${esc(value)}" placeholder="${esc(ph)}" aria-label="${esc(ph)}"${extra} />`;
+}
+
+function edSelect(cls, label, options, chosen) {
+  return `<select class="ed-select ${cls}" aria-label="${esc(label)}">${options.map(([v, text]) =>
+    `<option value="${esc(v)}"${v === chosen ? " selected" : ""}>${esc(text)}</option>`).join("")}</select>`;
+}
+
+// One change as a sentence: the verb first, the rest of the row follows it.
+function edRowHtml(r) {
+  const w = (t) => `<span class="ed-w">${esc(t)}</span>`;
+  const verb = edSelect("ed-verb", T.edVerbWord, VERBS.map((v) => [v, T.edVerb[v]]), r.verb);
+  const field = edSelect("ed-field", T.edFieldWord, VERB_FIELDS[r.verb].map((f) => [f, fieldName(f)]), r.field);
+  let body;
+  if (r.verb === "set" && r.field === "cover") {
+    body = `${verb}${field}${w(T.edTo)}<label class="ed-pick"><input class="ed-file-in" type="file" accept="image/jpeg,image/png,image/webp" />
+      <span>${esc(r.uploading ? T.edUploading : r.fileName || T.edCoverPick)}</span></label>`;
+  } else if (r.verb === "set") {
+    const extra = r.field === "genre" ? ' list="genres"' : r.field === "year" ? ' inputmode="numeric" maxlength="4"' : "";
+    body = `${verb}${field}${w(T.edTo)}${edInput("ed-v", r.value, T.edValuePh, extra)}`;
+  } else if (r.verb === "replace") {
+    body = `${verb}${w(T.edIn)}${field}${edInput("ed-find", r.find, T.edFind)}${w(T.edWith)}${edInput("ed-with", r.with, T.edWithPh)}
+      <span class="ed-checks"><label class="ed-check"><input class="ed-word" type="checkbox"${r.word ? " checked" : ""} /> ${esc(T.edWord)}</label>
+      <label class="ed-check"><input class="ed-case" type="checkbox"${r.kase ? " checked" : ""} /> ${esc(T.edCase)}</label></span>`;
+  } else if (r.verb === "add") {
+    const where = edSelect("ed-where", T.edWhereWord, [["before", T.edWhere.before], ["after", T.edWhere.after]], r.where);
+    body = `${verb}${edInput("ed-v", r.value, T.edAddPh, r.field === "genre" ? ' list="genres"' : "")}${where}${field}`;
+  } else {
+    body = `${verb}${field}`;
+  }
+  return `<div class="ed-s" data-row="${r.id}" data-verb="${r.verb}">
+    <div class="ed-sentence">${body}</div>
+    <button type="button" class="icon-btn ed-remove" aria-label="${esc(T.edRemoveRow)}" title="${esc(T.edRemoveRow)}"><svg viewBox="0 0 24 24"><use href="#i-close" /></svg></button>
+    ${edNowHtml(r)}
+  </div>`;
+}
+
+// What the tracks hold now in the row's field: a tap on a value fills it in.
+function edNowHtml(r) {
+  if (!Ed.held || !["set", "replace"].includes(r.verb) || r.field === "cover") return "";
+  const h = Ed.held.fields[r.field];
+  if (!h || (!h.values.length && !h.empty)) return "";
+  const bits = h.values.map((v) => `<button type="button" class="ed-now-v" data-v="${esc(String(v.value))}">${esc(String(v.value))} <span>(${num(v.count)})</span></button>`);
+  if (h.empty) bits.push(`<span class="ed-now-e">${esc(T.edEmpty)} (${num(h.empty)})</span>`);
+  const more = h.distinct - h.values.length;
+  if (more > 0) bits.push(`<span class="ed-now-e">${esc(T.edMoreValues(more))}</span>`);
+  return `<p class="ed-now"><span class="ed-now-k">${esc(T.edNow)}</span> ${bits.join('<span class="ed-dot" aria-hidden="true">·</span>')}</p>`;
+}
+
+function edRowsPaint() {
+  $("#edRows").innerHTML = Ed.rows.map(edRowHtml).join("");
+  edRowsCheck();
+}
+
+function edRowPaint(r, focus) {
+  const el = $(`#edRows .ed-s[data-row="${r.id}"]`);
+  if (!el) return;
+  el.outerHTML = edRowHtml(r);
+  edRowsCheck();
+  $(`#edRows .ed-s[data-row="${r.id}"] ${focus}`)?.focus();
+}
+
+// A year that is not one is marked where it was typed.
+function edRowsCheck() {
+  for (const r of Ed.rows) {
+    const input = $(`#edRows .ed-s[data-row="${r.id}"] .ed-v`);
+    if (input) input.setAttribute("aria-invalid", String(r.verb === "set" && r.field === "year" && r.value.trim() !== "" && edYear(r.value) === null));
+  }
+}
+
+function edYear(text) {
+  const s = text.trim();
+  const [lo, hi] = libRules.year || [1000, 9999];
+  return /^\d{4}$/.test(s) && Number(s) >= lo && Number(s) <= hi ? Number(s) : null;
+}
+
+// The step a row asks for, or null while it is not written out yet.
+function edStepOf(r) {
+  if (r.verb === "set" && r.field === "cover") return r.source ? { op: "set_cover", source: r.source } : null;
+  if (r.verb === "clear") return r.field === "cover" ? { op: "clear_cover" } : { op: "clear", field: r.field };
+  if (r.verb === "set") {
+    if (r.field === "year") { const y = edYear(r.value); return y === null ? null : { op: "set", field: "year", value: y }; }
+    return r.value.trim() ? { op: "set", field: r.field, value: r.value.trim() } : null;
+  }
+  if (r.verb === "replace") {
+    return r.find ? { op: "replace", field: r.field, find: r.find, with: r.with,
+      match: r.word ? "word" : "text", ignore_case: !r.kase } : null;
+  }
+  // Add: a space between the text and the value, unless one was typed
+  const v = r.value;
+  if (!v.trim()) return null;
+  return r.where === "before" ? { op: "prepend", field: r.field, value: /\s$/.test(v) ? v : `${v} ` }
+    : { op: "append", field: r.field, value: /^\s/.test(v) ? v : ` ${v}` };
+}
+
+$("#edRows").addEventListener("change", (e) => {
+  const t = e.target;
+  if (!t.closest(".ed-s")) return;
+  const r = edRowOf(t);
+  if (t.matches(".ed-verb")) {
+    r.verb = t.value;
+    if (!VERB_FIELDS[r.verb].includes(r.field)) r.field = VERB_FIELDS[r.verb].includes("genre") ? "genre" : VERB_FIELDS[r.verb][0];
+    edRowPaint(r, ".ed-verb");
+  } else if (t.matches(".ed-field")) {
+    r.field = t.value;
+    edRowPaint(r, ".ed-field");
+  } else if (t.matches(".ed-where")) r.where = t.value;
+  else if (t.matches(".ed-word")) r.word = t.checked;
+  else if (t.matches(".ed-case")) r.kase = t.checked;
+  else if (t.matches(".ed-file-in")) { edUpload(r, t.files[0]); return; }
+  else return;
+  edLiveSoon();
+});
+$("#edRows").addEventListener("input", (e) => {
+  const t = e.target;
+  if (!t.matches(".ed-in")) return;
+  const r = edRowOf(t);
+  if (t.matches(".ed-v")) r.value = t.value;
+  else if (t.matches(".ed-find")) r.find = t.value;
+  else if (t.matches(".ed-with")) r.with = t.value;
+  edRowsCheck();
+  edLiveSoon();
+});
+$("#edRows").addEventListener("click", (e) => {
+  const remove = e.target.closest(".ed-remove");
+  if (remove) {
+    const r = edRowOf(remove);
+    Ed.rows = Ed.rows.filter((x) => x !== r);
+    edRowsPaint();
+    $("#edAddRow").focus();
+    edLiveSoon();
+    return;
+  }
+  const pick = e.target.closest(".ed-now-v");
+  if (pick) {
+    const r = edRowOf(pick);
+    const input = pick.closest(".ed-s").querySelector(r.verb === "replace" ? ".ed-find" : ".ed-v");
+    if (r.verb === "replace") r.find = pick.dataset.v; else r.value = pick.dataset.v;
+    if (input) { input.value = pick.dataset.v; input.focus(); }
+    edRowsCheck();
+    edLiveSoon();
+  }
+});
+$("#edAddRow").addEventListener("click", () => {
+  edAddRow();
+  $("#edRows .ed-s:last-child .ed-v")?.focus();
+});
+
+// The image of *Set cover* is sent as soon as it is chosen, so the live
+// summary can count it; the server keeps it until the edit is made.
+async function edUpload(r, file) {
+  r.source = null;
+  r.fileName = file ? file.name : "";
+  if (!file) { edRowPaint(r, ".ed-file-in"); edLiveSoon(); return; }
+  r.uploading = true;
+  edRowPaint(r, ".ed-file-in");
   try {
-    const sets = await quickSets();
-    $("#edQuickSets").innerHTML = sets.map((s) => `<button type="button" class="ed-quick-set" data-set="${s.id}">
-      <strong>${esc(s.name)}</strong><small>${esc(s.rules.join(" · "))}</small></button>`).join("");
-  } catch (err) { toast(err.message); }
-}
-$("#edQuickSets").addEventListener("click", (e) => {
-  const btn = e.target.closest("[data-set]");
-  if (btn) edPreview({ ruleset_id: Number(btn.dataset.set) });
-});
-$("#edBack").addEventListener("click", () => { edReset(); edStep(1); });
-function edScopeTexts() {
-  $("#edScopeIds").textContent = T.edScopeIds(Ed.ids.length);
-  $("#edScopeAll").textContent = T.edScopeAll(Ed.view ? Ed.view.total : 0);
-}
-
-$("#edFields").addEventListener("change", (e) => {
-  const sel = e.target.closest(".ed-op");
-  if (sel) {
-    const row = sel.closest(".ed-frow");
-    row.dataset.op = sel.value;
-    const first = row.querySelector(sel.value === "replace" ? ".ed-find" : ".ed-v, .ed-file-in");
-    if (first && !["leave", "clear", "clear_cover"].includes(sel.value)) first.focus();
-  }
-  if (Ed.edit && Ed.edit.state === "preview") edReset();
-});
-$("#edFields").addEventListener("input", () => { if (Ed.edit && Ed.edit.state === "preview") edReset(); });
-$("#edScope").addEventListener("change", () => { if (Ed.edit && Ed.edit.state === "preview") edReset(); });
-
-// The steps the rows ask for, in field order; NaN marks a year that is not one.
-function edSteps() {
-  const steps = [];
-  for (const row of $("#edFields").querySelectorAll(".ed-frow")) {
-    const op = row.dataset.op;
-    const f = row.dataset.field;
-    if (op === "leave") continue;
-    if (f === "cover") {   // the image is uploaded when the preview is made
-      steps.push(op === "set_cover" ? { op, file: row.querySelector(".ed-file-in").files[0] || null } : { op });
-      continue;
-    }
-    const v = row.querySelector(".ed-v").value;
-    if (op === "clear") steps.push({ op, field: f });
-    else if (op === "replace") {
-      steps.push({ op, field: f, find: row.querySelector(".ed-find").value, with: row.querySelector(".ed-with").value,
-        match: row.querySelector(".ed-word").checked ? "word" : "text", ignore_case: !row.querySelector(".ed-case").checked });
-    } else if (f === "year") {
-      const s = v.trim();
-      steps.push({ op, field: f, value: !s ? null : /^\d{4}$/.test(s) ? Number(s) : NaN });
-    } else steps.push({ op, field: f, value: v });
-  }
-  return steps;
-}
-
-$("#edForm").addEventListener("submit", async (e) => {
-  e.preventDefault();
-  if (Ed.busy) return;
-  const cleanup = Ed.tab === "cleanup";
-  const steps = cleanup ? cleanupSteps() : edSteps();
-  if (!steps.length) { toast(cleanup ? T.edNoRules : T.edPickOne); return; }
-  if (steps.some((s) => Number.isNaN(s.value))) { toast(T.libBadYear(...(libRules.year || [1000, 9999]))); return; }
-  const pic = steps.find((s) => s.op === "set_cover");
-  if (pic && !pic.file) { toast(T.edCoverNeeded); return; }
-  if (pic) {
-    try {
-      const form = new FormData();
-      form.append("file", pic.file);
-      const res = await request("/api/library/edits/covers", { method: "POST", body: form });
-      if (!res.ok) throw await errorOf(res);
-      pic.source = (await res.json()).source;
-      delete pic.file;
-    } catch (err) { toast(err.message); return; }
-  }
-  await edPreview({ steps, ...(cleanup && cleanupSetId() ? { ruleset_id: cleanupSetId() } : {}) });
-});
-
-// Make the preview: the selection (or the whole view) and the steps or set.
-async function edPreview(what) {
-  if (Ed.busy) return;
-  const all = Ed.all || ($('#edScope input[value="filter"]').checked && !$("#edScope").classList.contains("hidden"));
-  Ed.busy = true;
-  edReset();
-  try {
-    const edit = await api("/api/library/edits", {
-      method: "POST",
-      body: JSON.stringify({ selection: all ? { filter: Ed.view.filter } : { ids: Ed.ids }, ...what }),
-    });
-    Ed.edit = edit;
-    if (Ed.phone) edStep(2);
-    await edShow(edit);
+    const form = new FormData();
+    form.append("file", file);
+    const res = await request("/api/library/edits/covers", { method: "POST", body: form });
+    if (!res.ok) throw await errorOf(res);
+    r.source = (await res.json()).source;
   } catch (err) {
+    r.fileName = "";
     toast(err.message);
   } finally {
-    Ed.busy = false;
+    r.uploading = false;
+    edRowPaint(r, ".ed-file-in");
+    edLiveSoon();
   }
 }
 
-function edSummary(edit) {
-  const c = edit.counts;
-  $("#edCounts").textContent = c.changes ? T.edCounts(c.changes, c.changed) : T.edNothing;
+// What the selected tracks hold now, for the hints: one request per dialog.
+async function edHeld() {
+  const s = Ed.sel;
+  let query;
+  if (s.all) query = new URLSearchParams({ values: "true", ...Object.fromEntries(Object.entries(s.filter).filter(([, v]) => v)) });
+  else if (s.ids.length <= HELD_IDS) query = new URLSearchParams({ ids: s.ids.join(",") });
+  else return;
+  const gen = Ed.gen;
+  try {
+    const held = await api(`/api/library/facets?${query}`);
+    if (gen !== Ed.gen) return;
+    Ed.held = held;
+    if (Ed.mode === "fields") {
+      for (const r of Ed.rows) {
+        const el = $(`#edRows .ed-s[data-row="${r.id}"]`);
+        if (el && !el.querySelector(".ed-now")) el.insertAdjacentHTML("beforeend", edNowHtml(r));
+      }
+    }
+  } catch { /* the hint helps; the dialog works without it */ }
+}
+
+// ------------------------------------------------- the live summary
+function edWhat() {
+  if (Ed.mode === "cleanup") {
+    const steps = cleanupSteps();
+    return steps.length ? { steps, ...(cleanupSetId() ? { ruleset_id: cleanupSetId() } : {}) } : null;
+  }
+  if (Ed.mode === "fields") {
+    const steps = Ed.rows.map(edStepOf).filter(Boolean);
+    return steps.length ? { steps } : null;
+  }
+  return null;
+}
+
+function edLiveSoon() {
+  clearTimeout(Ed.liveTimer);
+  Ed.seq += 1;
+  const what = edWhat();
+  if (!what) { Ed.dry = null; Ed.liveError = ""; edLivePaint(); return; }
+  $("#edLive").classList.add("is-loading");
+  if (!Ed.dry) { $("#edLiveCounts").textContent = T.edCounting; $("#edLiveFirst").innerHTML = ""; }
+  $("#edNext").disabled = true;
+  const seq = Ed.seq;
+  Ed.liveTimer = setTimeout(() => edLive(seq, what), LIVE_MS);
+}
+
+async function edLive(seq, what) {
+  try {
+    const dry = await api("/api/library/edits", { method: "POST",
+      body: JSON.stringify({ selection: edSelection(), ...what, dry: true }) });
+    if (seq !== Ed.seq) return;
+    Ed.dry = dry;
+    Ed.liveError = "";
+  } catch (err) {
+    if (seq !== Ed.seq) return;
+    Ed.dry = null;
+    Ed.liveError = err.message;
+  }
+  edLivePaint();
+}
+
+function edNotes(c, resend) {
   const notes = [];
   if (c.unchanged && c.changes) notes.push(T.edUnchanged(c.unchanged));
   const skipped = Object.entries(c.skipped_by_reason || {});
   if (skipped.length) notes.push(T.edSkipped(skipped.map(([r, n]) => `${T.edWhy(r)} (${num(n)})`).join(", ")));
-  if (edit.state === "preview" && edit.resend && edit.resend.tracks) {
-    notes.push(T.edResend(edit.resend.tracks, (edit.resend.bytes / 1048576).toLocaleString(lang, { maximumFractionDigits: 1 })));
+  if (resend && resend.tracks) {
+    notes.push(T.edResend(resend.tracks, (resend.bytes / 1048576).toLocaleString(lang, { maximumFractionDigits: 1 })));
   }
-  $("#edNotes").textContent = notes.join(" ");
+  return notes.join(" ");
+}
+
+function edLivePaint() {
+  const box = $("#edLive");
+  box.classList.remove("is-loading");
+  box.classList.toggle("is-error", Boolean(Ed.liveError));
+  let text = "";
+  let first = "";
+  if (Ed.liveError) text = Ed.liveError;
+  else if (!Ed.dry) text = Ed.mode === "cleanup" ? T.edNoRules : T.edLiveEmpty;
+  else {
+    const c = Ed.dry.counts;
+    text = c.changes ? T.edCounts(c.changes, c.changed) : T.edNothing;
+    const notes = edNotes(c);
+    first = Ed.dry.first.map((ch) => {
+      const { label, was, now } = edShown(ch);
+      const name = ch.path.slice(ch.path.lastIndexOf("/") + 1);
+      return `<li><span class="ed-live-file" title="${esc(ch.path)}">${esc(name)}</span>
+        <span class="ed-change">${esc(label)}: <span class="ed-old">${was}</span> → <span class="ed-new">${now}</span></span></li>`;
+    }).join("") + (notes ? `<li class="ed-more">${esc(notes)}</li>` : "");
+  }
+  $("#edLiveCounts").textContent = text;
+  $("#edLiveFirst").innerHTML = first;
+  $("#edNext").disabled = !(Ed.dry && Ed.dry.counts.changes);
+}
+
+// Next: the preview is made and stored, and step 2 shows it.
+$("#edNext").addEventListener("click", async () => {
+  const what = edWhat();
+  if (!what || Ed.busy) return;
+  Ed.busy = true;
+  $("#edNext").disabled = true;
+  try {
+    const edit = await api("/api/library/edits", { method: "POST",
+      body: JSON.stringify({ selection: edSelection(), ...what }) });
+    edReset();
+    Ed.edit = edit;
+    edStep(2);
+    await edShow(edit);
+    $("#edApply").focus();
+  } catch (err) {
+    toast(err.message);   // step 1 stays as it was
+  } finally {
+    Ed.busy = false;
+    if (modal.dataset.step === "1") $("#edNext").disabled = !(Ed.dry && Ed.dry.counts.changes);
+  }
+});
+$("#edBack").addEventListener("click", () => {
+  edReset();
+  edStep(1);
+  $("#edNext").disabled = !(Ed.dry && Ed.dry.counts.changes);
+});
+
+// ------------------------------------------------------ 2 Check, 3 Done
+function edSummary(edit) {
+  const c = edit.counts;
+  $("#edCounts").textContent = c.changes ? T.edCounts(c.changes, c.changed) : T.edNothing;
+  $("#edNotes").textContent = edNotes(c, edit.state === "preview" ? edit.resend : null);
 }
 
 // The part of a value that changed, marked: what goes in <del>, what comes in <mark>.
@@ -335,7 +544,7 @@ function edFilters(edit) {
   const fields = Object.keys(edit.counts.by_field || {});
   const chips = [["all", T.edAll]];
   if (Ed.items.some((c) => c.warnings.length)) chips.push(["warn", T.edWarned]);
-  if (fields.length > 1) fields.forEach((f) => chips.push([`field:${f}`, T[FIELD_LABEL[f]] || f]));
+  if (fields.length > 1) fields.forEach((f) => chips.push([`field:${f}`, fieldName(f)]));
   if (!chips.some(([k]) => k === Ed.filter)) Ed.filter = "all";
   $("#edFilter").innerHTML = chips.length > 1 ? chips.map(([k, label]) =>
     `<button type="button" class="chip" data-filter="${esc(k)}" aria-pressed="${k === Ed.filter}">${esc(label)}</button>`).join("") : "";
@@ -343,7 +552,7 @@ function edFilters(edit) {
 
 // What a change shows: its field, before and after (cover: in words), and why not.
 function edShown(c) {
-  const label = T[FIELD_LABEL[c.field]] || c.field;
+  const label = fieldName(c.field);
   const warn = c.warnings.filter((w) => T.edWarn[w]).map((w) => T.edWarn[w]);
   const why = c.error ? serverError(c.error) : warn.join(" · ");
   const [was, now] = c.field === "cover"
@@ -361,11 +570,11 @@ function edRender() {
     if (!groups.length || groups[groups.length - 1].id !== c.file_id) groups.push({ id: c.file_id, path: c.path, items: [] });
     groups[groups.length - 1].items.push(c);
   }
+  // Tracks with a warning first; once written, a phone shows only what failed.
+  const warned = (g) => (g.items.some((c) => c.warnings.length) ? 0 : 1);
+  groups.sort((x, y) => warned(x) - warned(y));
   if (Ed.phone) {
-    // The cards: tracks with warnings first; once written, only what failed.
     if (!open) groups = groups.filter((g) => g.items.some((c) => c.state === "failed" || c.state === "conflict"));
-    const warned = (g) => (g.items.some((c) => c.warnings.length) ? 0 : 1);
-    groups.sort((x, y) => warned(x) - warned(y));
     $("#edList").innerHTML = groups.map((g) => edCard(g, open)).join("");
     return;
   }
@@ -441,18 +650,21 @@ $("#edList").addEventListener("click", (e) => {
   if (card && !card.disabled) edKeep({ changes: [Number(card.dataset.change)] }, card.getAttribute("aria-pressed") !== "true");
 });
 
-// The Apply button names the numbers; after an apply it offers to retry failures.
+// Apply names the numbers; with all left out it says so and waits; after an
+// apply it offers to try the failures again.
 function edButton(edit) {
   const btn = $("#edApply");
   const s = edit.counts.by_state || {};
   const p = edit.progress;
   let text = "";
-  if (edit.state === "preview" && s.pending) text = T.edApply(s.pending, p.files_total);
-  else if (edit.state === "cancelled" && (s.pending || s.failed)) text = T.edApply((s.pending || 0) + (s.failed || 0), p.files_total - p.files_done);
-  else if (edit.state !== "applying" && edit.state !== "preview" && s.failed) text = T.edRetry(p.files_failed);
+  btn.disabled = false;
+  if (edit.state === "preview") {
+    text = s.pending ? T.edApply(s.pending, p.files_total) : T.edNothingLeft;
+    btn.disabled = !s.pending;
+  } else if (edit.state === "cancelled" && (s.pending || s.failed)) text = T.edApply((s.pending || 0) + (s.failed || 0), p.files_total - p.files_done);
+  else if (edit.state !== "applying" && s.failed) text = T.edRetry(p.files_failed);
   btn.textContent = text;
   btn.classList.toggle("hidden", !text);
-  btn.disabled = false;
   const undo = $("#edUndo");
   undo.classList.toggle("hidden", !edit.undoable || edit.state === "applying");
   undo.disabled = false;
@@ -460,7 +672,6 @@ function edButton(edit) {
 
 async function edShow(edit) {
   edSummary(edit);
-  $("#edPreview").classList.remove("hidden");
   await edList(edit);
   edButton(edit);
 }
@@ -468,46 +679,50 @@ async function edShow(edit) {
 function edProgress(edit) {
   const p = edit.progress;
   const done = p.files_done + p.files_failed + p.files_conflict;
-  const box = $("#edProgress");
-  box.classList.toggle("hidden", edit.state !== "applying");
+  $("#edProgress").classList.toggle("hidden", edit.state !== "applying");
   $("#edStop").classList.toggle("hidden", edit.state !== "applying");
   $("#edProgressText").textContent = T.edWriting(done, p.files_total);
   $("#edProgressFill").style.width = `${p.files_total ? ((done / p.files_total) * 100).toFixed(1) : 0}%`;
 }
 
-function edResult(edit) {
+function edOutcome(edit) {
   const p = edit.progress;
   const lines = [];
   if (p.files_done) lines.push(T.edDone(p.files_done));
   if (p.files_failed) lines.push(T.edFailed(p.files_failed));
   if (p.files_conflict) lines.push(T.edConflict(p.files_conflict));
   if (edit.state === "cancelled") lines.push(T.edStopped);
-  const el = $("#edResult");
-  el.textContent = lines.join(" ");
-  el.classList.toggle("hidden", !lines.length);
+  return lines.join(" ");
 }
 
-// Follow an apply until it ends; the panel may be closed meanwhile, the write goes on.
+// Follow an apply until it ends. The dialog may be closed meanwhile: the
+// write goes on, and a toast says when it is done, with Undo.
 async function edFollow(id) {
   let edit;
   try {
     edit = await api(`/api/library/edits/${id}`);
   } catch {
-    Ed.timer = setTimeout(() => edFollow(id), POLL_MS * 3);
+    setTimeout(() => edFollow(id), POLL_MS * 3);
     return;
   }
-  if (!Ed.edit || Ed.edit.id !== id) return;
-  Ed.edit = edit;
-  edProgress(edit);
-  if (edit.state === "applying") {
-    Ed.timer = setTimeout(() => edFollow(id), POLL_MS);
+  const here = Ed.edit && Ed.edit.id === id;
+  if (here) { Ed.edit = edit; edProgress(edit); }
+  if (edit.state === "applying") { setTimeout(() => edFollow(id), POLL_MS); return; }
+  libChanged();
+  if (!here) return;
+  if (modal.classList.contains("hidden")) {
+    const said = [T.edEdited(edit.progress.files_done), edit.progress.files_failed && T.edFailed(edit.progress.files_failed)]
+      .filter(Boolean).join(" · ");
+    if (edit.undoable) toastAction(said, T.edUndo, () => edUndoStart(id).then((u) => edHistoryFollow(u.id)).catch((err) => toast(err.message)));
+    else toast(said);
     return;
   }
-  edResult(edit);
+  const el = $("#edResult");
+  el.textContent = edOutcome(edit);
+  el.classList.toggle("hidden", !el.textContent);
   edSummary(edit);   // the resend note was about the preview
   await edList(edit);
   edButton(edit);
-  libChanged();
 }
 
 $("#edApply").addEventListener("click", async () => {
@@ -518,7 +733,7 @@ $("#edApply").addEventListener("click", async () => {
   Ed.busy = true;
   try {
     Ed.edit = await api(`/api/library/edits/${edit.id}/apply`, { method: "POST" });
-    if (Ed.phone) edStep(3);
+    edStep(3);
     btn.classList.add("hidden");
     $("#edResult").classList.add("hidden");
     edProgress(Ed.edit);
@@ -556,6 +771,7 @@ $("#edUndo").addEventListener("click", async () => {
   try {
     Ed.edit = await edUndoStart(edit.id);
     $("#edUndo").classList.add("hidden");
+    $("#edApply").classList.add("hidden");
     $("#edResult").classList.add("hidden");
     edProgress(Ed.edit);
     edFollow(Ed.edit.id);
@@ -566,22 +782,6 @@ $("#edUndo").addEventListener("click", async () => {
     Ed.busy = false;
   }
 });
-
-// A language change keeps what was chosen in the rows; only their words follow.
-function edRowTexts() {
-  for (const row of $("#edFields").querySelectorAll(".ed-frow")) {
-    const name = T[FIELD_LABEL[row.dataset.field]];
-    row.querySelector(".ed-fname").textContent = name;
-    row.querySelectorAll(".ed-op option").forEach((o) => { o.textContent = (T.edOps[o.value] || T.edCoverOps[o.value]); });
-    if (row.dataset.field === "cover") continue;
-    row.querySelector(".ed-v").placeholder = T.edValuePh;
-    row.querySelector(".ed-find").placeholder = T.edFind;
-    row.querySelector(".ed-with").placeholder = T.edWith;
-    const [word, kase] = row.querySelectorAll(".ed-check");
-    word.lastChild.textContent = ` ${T.edWord}`;
-    kase.lastChild.textContent = ` ${T.edCase}`;
-  }
-}
 
 // ------------------------------------------------------------ history
 const histModal = $("#edHistoryModal");
@@ -609,7 +809,7 @@ async function edHistory() {
   } catch (err) { toast(err.message); }
 }
 
-// Wait for an undo started from the history, then show where things are.
+// Wait for an undo started outside the dialog, then say how it went.
 async function edHistoryFollow(id) {
   try {
     const e = await api(`/api/library/edits/${id}`);
@@ -639,20 +839,22 @@ $("#edHistoryList").addEventListener("click", async (e) => {
   }
 });
 
-// Closed: stop following; a running apply carries on and the list reloads by itself.
+// Closed: a live summary on its way is dropped; an apply carries on, and says so.
 new MutationObserver(() => {
-  if (modal.classList.contains("hidden")) clearTimeout(Ed.timer);
+  if (!modal.classList.contains("hidden")) return;
+  clearTimeout(Ed.liveTimer);
+  Ed.seq += 1;
+  if (Ed.edit && Ed.edit.state === "applying") toast(T.edEditing(Ed.edit.progress.files_total));
 }).observe(modal, { attributes: true, attributeFilter: ["class"] });
 
-// A language change: the texts set from code follow.
+// A language change: the texts set from code follow; what was chosen stays.
 new MutationObserver(() => {
   if (!histModal.classList.contains("hidden")) edHistory();
   if (modal.classList.contains("hidden")) return;
   $("#edTitle").textContent = T.edTitle(Ed.count);
   $("#edStep").textContent = T.edStep[modal.dataset.step || 1];
-  if (Ed.phone && modal.dataset.step === "1") edQuick();
-  edScopeTexts();
-  edRowTexts();
+  if (Ed.mode === "fields") edRowsPaint();
+  if (modal.dataset.step === "1") edLivePaint();
   if (Ed.edit) { edSummary(Ed.edit); edButton(Ed.edit); edList(Ed.edit).catch(() => {}); }
 }).observe(document.documentElement, { attributes: true, attributeFilter: ["lang"] });
 

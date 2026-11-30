@@ -93,3 +93,33 @@ def test_edits_need_the_app_token(tmp_path, monkeypatch, music):
         assert c.post("/api/library/edits", json=body).status_code == 401
         assert c.get("/api/library/edits/1").status_code == 401
         assert c.post("/api/library/edits/1/apply").status_code == 401
+
+
+# ------------------------------------------- the live preview (design 4.10)
+def test_a_dry_run_answers_the_counts_and_the_first_changes_and_stores_nothing(shelf, music):
+    by_path = ids(shelf)
+    before = music.path("a.mp3").read_bytes()
+    r = shelf.post("/api/library/edits", json={
+        "selection": {"ids": [by_path["a.mp3"], by_path["b.mp3"], by_path["c.wav"]]},
+        "steps": [{"op": "set", "field": "genre", "value": "Tech House"},
+                  {"op": "append", "field": "title", "value": " (Live)"}], "dry": True})
+    assert r.status_code == 200, r.text
+    dry = r.json()
+    assert dry["dry"] is True and "id" not in dry
+    assert dry["counts"] == {"selected": 3, "changed": 2, "unchanged": 0, "skipped": 1,
+                             "skipped_by_reason": {"read-only format": 1}, "changes": 4,
+                             "by_field": {"genre": 2, "title": 2}, "by_state": {"pending": 4},
+                             "warnings": 0}
+    assert [(c["path"], c["field"], c["old"], c["new"]) for c in dry["first"]] == [
+        ("a.mp3", "title", "A", "A (Live)"), ("a.mp3", "genre", "House", "Tech House"),
+        ("b.mp3", "title", "B", "B (Live)")]
+    assert music.path("a.mp3").read_bytes() == before
+    made = make(shelf, [by_path["a.mp3"]]).json()   # the dry run took no id
+    assert made["id"] == 1
+    assert shelf.get("/api/library/edits/2").status_code == 404
+
+
+def test_a_dry_run_checks_the_steps_like_a_preview(shelf):
+    r = shelf.post("/api/library/edits", json={
+        "selection": {"ids": [1]}, "steps": [{"op": "set"}], "dry": True})
+    assert r.status_code == 400

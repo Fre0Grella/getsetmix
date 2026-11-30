@@ -1,17 +1,19 @@
-/* GetSetMix: the Cleanup tab of the edit panel (docs/design/batch-editing.md
-   4.2, 4.3): pick a rule set, switch its rules on and off, give them
-   parameters, reorder them, and save the result as a set of your own. The
-   built-in set is never changed: Save as new copies it. The rules and their
-   names come from the server's catalogue (/api/library/rules); the panel in
-   edits.js reads the steps from here when it makes a preview. */
+/* GetSetMix: Clean up, the first choice of the edit dialog (docs/design/
+   batch-editing.md 4.2, 4.10): the cleanups (rule sets) as cards, one tap
+   each, the rules of each named under it. *Customise* opens the chosen set's
+   rules: switch them on and off, give them settings, reorder them, and save
+   the result, or a copy of it. The built-in set is never changed: Save as new
+   copies it. The rules and their names come from the server's catalogue
+   (/api/library/rules); edits.js reads the steps from here, and hears
+   `cleanup-change` on #edCleanup whenever they change. */
 import { $, api, askConfirm, esc, toast } from "./core.js";
 import { lang, STR, T } from "./i18n.js";
 
 Object.assign(STR.en, {
-  edTabFields: "Fields", edTabCleanup: "Cleanup", edRuleSet: "Rule set",
+  edCustomise: "Customise", edCustomiseHide: "Hide the rules",
   edSetSave: "Save", edSetCopy: "Save as new", edSetDelete: "Delete",
-  edSetName: "Name of the new set", edSetSaved: "Rule set saved", edSetDeleted: "Rule set removed",
-  edSetDeleteAsk: (n) => `Remove the rule set “${n}”?`, edSetBuiltin: "Built in: save a copy to change it.",
+  edSetName: "Name of the new cleanup", edSetSaved: "Cleanup saved", edSetDeleted: "Cleanup removed",
+  edSetDeleteAsk: (n) => `Remove the cleanup “${n}”?`, edSetBuiltin: "Built in: save a copy to change it.",
   edUp: "Move up", edDown: "Move down", edSettings: "Settings", edNoRules: "Switch on at least one rule.",
   edBuiltinName: { "Standard cleanup": "Standard cleanup" },
   edParam: { underscores: "Underscores are spaces", phrases: "Phrases to remove", when: "When",
@@ -20,10 +22,10 @@ Object.assign(STR.en, {
     small_words: "Small words", aliases: "Spellings (from = to)", remove: "Remove it from where it was" },
 });
 Object.assign(STR.it, {
-  edTabFields: "Campi", edTabCleanup: "Pulizia", edRuleSet: "Insieme di regole",
-  edSetSave: "Salva", edSetCopy: "Salva come nuovo", edSetDelete: "Elimina",
-  edSetName: "Nome del nuovo insieme", edSetSaved: "Insieme di regole salvato", edSetDeleted: "Insieme di regole eliminato",
-  edSetDeleteAsk: (n) => `Eliminare l'insieme di regole “${n}”?`, edSetBuiltin: "Predefinito: salvane una copia per cambiarlo.",
+  edCustomise: "Personalizza", edCustomiseHide: "Nascondi le regole",
+  edSetSave: "Salva", edSetCopy: "Salva come nuova", edSetDelete: "Elimina",
+  edSetName: "Nome della nuova pulizia", edSetSaved: "Pulizia salvata", edSetDeleted: "Pulizia eliminata",
+  edSetDeleteAsk: (n) => `Eliminare la pulizia “${n}”?`, edSetBuiltin: "Predefinita: salvane una copia per cambiarla.",
   edUp: "Sposta su", edDown: "Sposta giù", edSettings: "Impostazioni", edNoRules: "Attiva almeno una regola.",
   edBuiltinName: { "Standard cleanup": "Pulizia standard" },
   edParam: { underscores: "I trattini bassi sono spazi", phrases: "Frasi da togliere", when: "Quando",
@@ -33,7 +35,9 @@ Object.assign(STR.it, {
 });
 
 const C = { catalogue: null, byId: {}, sets: [], set: null, rules: [] };
+const box = $("#edCleanup");
 const list = $("#edRules");
+const changed = () => box.dispatchEvent(new CustomEvent("cleanup-change"));
 
 // Each rule as a step, with only the parameters that differ from its defaults.
 export function cleanupSteps() {
@@ -50,6 +54,7 @@ async function loadCatalogue() {
   C.byId = Object.fromEntries(C.catalogue.rules.map((r) => [r.id, r]));
 }
 
+// Clean up was picked: the cards, and the chosen set (the first, the first time).
 export async function cleanupOpen() {
   try {
     await loadCatalogue();
@@ -57,17 +62,13 @@ export async function cleanupOpen() {
   } catch (err) { toast(err.message); }
 }
 
+// A fresh dialog: the rules folded away; the set chosen last time stays chosen.
+export function cleanupReset() {
+  showRules(false);
+}
+
 // A set's name as shown: a built-in set speaks the UI's language.
 export const setName = (s) => (s.builtin && T.edBuiltinName[s.name]) || s.name;
-
-// The rule sets for one tap (the phone's first step): each with its rules'
-// names, in the UI's language, from the catalogue.
-export async function quickSets() {
-  await loadCatalogue();
-  const sets = await api("/api/library/rulesets");
-  return sets.map((s) => ({ id: s.id, name: setName(s),
-    rules: s.steps.filter((x) => x.rule && C.byId[x.rule]).map((x) => say(C.byId[x.rule].name)) }));
-}
 
 async function loadSets(id) {
   C.sets = await api("/api/library/rulesets");
@@ -79,10 +80,20 @@ function choose(id) {
   C.rules = (C.set ? C.set.steps : []).filter((s) => s.rule && C.byId[s.rule])
     .map((s) => ({ rule: s.rule, on: true, params: { ...(s.params || {}) }, fields: s.fields }));
   render();
+  changed();
 }
 
 const say = (pair) => (pair ? pair[lang] || pair.en : "");
 const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+
+function cardsHtml() {
+  return C.sets.map((s) => {
+    const rules = s.steps.filter((x) => x.rule && C.byId[x.rule]).map((x) => say(C.byId[x.rule].name));
+    const on = Boolean(C.set && s.id === C.set.id);
+    return `<button type="button" role="radio" class="ed-set" data-set="${s.id}" aria-checked="${on}" tabindex="${on ? 0 : -1}">
+      <strong>${esc(setName(s))}</strong><small>${esc(rules.join(" · "))}</small></button>`;
+  }).join("");
+}
 
 function paramInput(r, p) {
   const v = r.params[p.name] ?? p.default;
@@ -116,18 +127,24 @@ function ruleHtml(r, i) {
 }
 
 function render() {
-  $("#edSet").innerHTML = C.sets.map((s) =>
-    `<option value="${s.id}"${C.set && s.id === C.set.id ? " selected" : ""}>${esc(setName(s))}</option>`).join("");
+  $("#edSets").innerHTML = cardsHtml();
   const builtin = !C.set || C.set.builtin;
   $("#edSetSave").classList.toggle("hidden", builtin);
   $("#edSetDelete").classList.toggle("hidden", builtin);
   $("#edSetNote").classList.toggle("hidden", !builtin);
   $("#edSetNote").textContent = T.edSetBuiltin;
   $("#edSetNew").classList.add("hidden");
+  showRules($("#edCustomise").getAttribute("aria-expanded") === "true");
   // the open settings stay open across a redraw
-  const open = new Set([...list.querySelectorAll(".ed-rule-params[open]")].map((d) => d.closest(".ed-rule").dataset.i));
+  const shown = new Set([...list.querySelectorAll(".ed-rule-params[open]")].map((d) => d.closest(".ed-rule").dataset.i));
   list.innerHTML = C.rules.map(ruleHtml).join("");
-  open.forEach((i) => { const d = list.querySelector(`.ed-rule[data-i="${i}"] .ed-rule-params`); if (d) d.open = true; });
+  shown.forEach((i) => { const d = list.querySelector(`.ed-rule[data-i="${i}"] .ed-rule-params`); if (d) d.open = true; });
+}
+
+function showRules(open) {
+  $("#edCustomise").setAttribute("aria-expanded", String(open));
+  $("#edCustomise").textContent = open ? T.edCustomiseHide : T.edCustomise;
+  $("#edCustom").classList.toggle("hidden", !open);
 }
 
 function readParam(el, p) {
@@ -139,6 +156,22 @@ function readParam(el, p) {
   }
   return el.value;
 }
+
+$("#edSets").addEventListener("click", (e) => {
+  const card = e.target.closest("[data-set]");
+  if (card && card.getAttribute("aria-checked") !== "true") choose(Number(card.dataset.set));
+});
+// Arrow keys move between the cards, as in any group of radio buttons.
+$("#edSets").addEventListener("keydown", (e) => {
+  const step = { ArrowDown: 1, ArrowRight: 1, ArrowUp: -1, ArrowLeft: -1 }[e.key];
+  if (!step || !C.sets.length) return;
+  e.preventDefault();
+  const i = Math.max(0, C.sets.findIndex((s) => C.set && s.id === C.set.id));
+  choose(C.sets[(i + step + C.sets.length) % C.sets.length].id);
+  $('#edSets [aria-checked="true"]')?.focus();
+});
+$("#edCustomise").addEventListener("click", () =>
+  showRules($("#edCustomise").getAttribute("aria-expanded") !== "true"));
 
 list.addEventListener("change", (e) => {
   const li = e.target.closest(".ed-rule");
@@ -152,7 +185,7 @@ list.addEventListener("change", (e) => {
     const v = readParam(e.target, p);
     if (same(v, p.default)) delete r.params[p.name]; else r.params[p.name] = v;
   }
-  list.dispatchEvent(new CustomEvent("cleanup-change", { bubbles: true }));
+  changed();
 });
 list.addEventListener("click", (e) => {
   const btn = e.target.closest("[data-move]");
@@ -163,13 +196,9 @@ list.addEventListener("click", (e) => {
   [C.rules[i], C.rules[j]] = [C.rules[j], C.rules[i]];
   render();
   list.querySelector(`.ed-rule[data-i="${j}"] [data-move="${btn.dataset.move}"]`)?.focus();
-  list.dispatchEvent(new CustomEvent("cleanup-change", { bubbles: true }));
+  changed();
 });
 
-$("#edSet").addEventListener("change", (e) => {
-  choose(Number(e.target.value));
-  list.dispatchEvent(new CustomEvent("cleanup-change", { bubbles: true }));
-});
 $("#edSetSave").addEventListener("click", async () => {
   if (!C.set || C.set.builtin) return;
   if (!cleanupSteps().length) { toast(T.edNoRules); return; }
@@ -205,6 +234,6 @@ $("#edSetDelete").addEventListener("click", async () => {
   } catch (err) { toast(err.message); }
 });
 
-// A language change: rule names and descriptions follow, what was set stays.
+// A language change: names and descriptions follow, what was set stays.
 new MutationObserver(() => { if (C.catalogue) render(); })
   .observe(document.documentElement, { attributes: true, attributeFilter: ["lang"] });

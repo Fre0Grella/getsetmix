@@ -63,6 +63,39 @@ def test_facets_of_an_empty_library(api):
         "problems": [{"id": p, "count": 0} for p in rules.PROBLEMS]}
 
 
+
+# ------------------------------------- what a selection holds now (4.10)
+def test_the_values_of_a_selection_are_counted_per_field_for_the_now_hint(shelf):
+    picked = [fid(shelf, p) for p in ("Bob - Zebra.mp3", "House/Cid - Mango.mp3",
+                                      "House/deep/Dee - Kiwi.mp3", "Eve - Pear.wav")]
+    r = shelf.get("/api/library/facets", params={"ids": ",".join(map(str, picked))})
+    assert r.status_code == 200, r.text
+    held = r.json()
+    assert held["tracks"] == 4
+    assert held["fields"]["genre"] == {"values": [{"value": "House", "count": 2},
+                                                  {"value": "Techno", "count": 1}],
+                                       "empty": 1, "distinct": 2}
+    assert held["fields"]["year"] == {"values": [], "empty": 4, "distinct": 0}
+    assert set(held["fields"]) == {"title", "artist", "album", "genre", "year", "comment"}
+
+
+def test_the_values_of_a_view_follow_its_filter_and_list_only_the_commonest(shelf, monkeypatch):
+    from app import library
+    held = shelf.get("/api/library/facets", params={"values": "true", "genre": "House"}).json()
+    assert held["tracks"] == 2
+    assert held["fields"]["genre"]["values"] == [{"value": "House", "count": 2}]
+    monkeypatch.setattr(library, "HELD_SHOWN", 3)
+    every = shelf.get("/api/library/facets", params={"values": "true"}).json()
+    assert every["tracks"] == 6
+    assert every["fields"]["title"]["distinct"] == 5 and every["fields"]["title"]["empty"] == 1
+    assert [v["value"] for v in every["fields"]["title"]["values"]] == ["Apple", "Fig", "Kiwi"]
+
+
+@pytest.mark.parametrize("raw", ["1,x", ",", "0,-2"])
+def test_ids_that_are_not_ids_are_400(shelf, raw):
+    assert shelf.get("/api/library/facets", params={"ids": raw}).status_code == 400
+
+
 # ----------------------------------------------------- long lists and filters
 @pytest.fixture()
 def long_shelf(api):

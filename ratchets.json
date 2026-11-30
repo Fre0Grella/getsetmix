@@ -8,6 +8,6 @@
     "javascript": 0,
     "go": 0.25
   },
-  "coverage_percent_floor": 93,
+  "coverage_percent_floor": 94,
   "staticcheck": 0
 }
