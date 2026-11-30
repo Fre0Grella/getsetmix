@@ -2,6 +2,8 @@
 phone, Ctrl- and Shift-click on a desktop, then Delete, Restore and Set genre."""
 from __future__ import annotations
 
+import re
+
 import pytest
 from playwright.sync_api import expect
 
@@ -29,12 +31,37 @@ def bar(tab):
     return tab.page.locator("#libSelBar")
 
 
-def set_field(tab, field: str, op: str, value: str = "") -> None:
-    """In the edit panel: choose what to do to one field, and its value."""
-    frow = tab.page.locator(f'.ed-frow[data-field="{field}"]')
-    frow.locator(".ed-op").select_option(op)
-    if value:
-        frow.locator(".ed-v").fill(value)
+def edit_tags(tab) -> None:
+    bar(tab).locator('[data-bulk="edit"]').click()
+
+
+def choose(tab, mode: str) -> None:
+    """Step 1's two choices: Clean up (`cleanup`) or Change fields (`fields`)."""
+    tab.page.locator(f'.ed-choice[data-mode="{mode}"]').click()
+
+
+def sentence(tab, n: int, verb: str, field: str, *, value: str | None = None, find: str | None = None,
+             with_: str | None = None, where: str | None = None) -> None:
+    """Change fields: write the n-th sentence (added when missing): its verb,
+    its field and its words."""
+    if tab.page.locator('.ed-choice[data-mode="fields"]').get_attribute("aria-pressed") != "true":
+        choose(tab, "fields")
+    rows = tab.page.locator("#edRows .ed-s")
+    while rows.count() <= n:
+        tab.page.locator("#edAddRow").click()
+    rows.nth(n).locator(".ed-verb").select_option(verb)
+    rows.nth(n).locator(".ed-field").select_option(field)
+    for cls, text in ((".ed-v", value), (".ed-find", find), (".ed-with", with_)):
+        if text is not None:
+            rows.nth(n).locator(cls).fill(text)
+    if where is not None:
+        rows.nth(n).locator(".ed-where").select_option(where)
+
+
+def go_next(tab) -> None:
+    """Next, once the live summary has found something to change."""
+    expect(tab.page.locator("#edNext")).to_be_enabled()
+    tab.page.locator("#edNext").click()
 
 
 def test_ctrl_and_shift_click_select_and_the_bar_counts_them(open_tab):
@@ -86,10 +113,10 @@ def test_filter_by_artist_select_all_untick_one_and_set_the_genre(open_tab, serv
     expect(tab.page.locator(".lib-row.is-selected")).to_have_count(3)
     row(tab, "Dust").click()     # take one out of "all"
     expect(tab.page.locator("#libSelCount")).to_have_text("2 selected")
-    bar(tab).locator('[data-bulk="edit"]').click()
-    expect(tab.page.locator("#edTitle")).to_have_text("Edit tags of 2 tracks")
-    set_field(tab, "genre", "set", "Afro House")
-    tab.page.locator("#edPreviewBtn").click()
+    edit_tags(tab)
+    expect(tab.page.locator("#edTitle")).to_have_text("Edit 2 tracks")
+    sentence(tab, 0, "set", "genre", value="Afro House")
+    go_next(tab)
     tab.page.locator("#edApply").click()
     expect(tab.page.locator("#edResult")).to_have_text("Written to 2 files.")
     genres = {i["title"]: i["genre"] for i in server.items()}
@@ -208,61 +235,97 @@ def test_the_bar_speaks_italian(open_tab, server):
     expect(bar(tab).locator('[data-bulk="delete"]')).to_have_text("Elimina")
 
 
-# ------------------------------------------------ batch editing (#47)
-def test_edit_tags_previews_then_writes_one_field_on_the_selection(open_tab, server):
+# ------------------------------------------- batch editing (#47, #108)
+def test_edit_tags_shows_a_live_summary_then_checks_and_writes_one_field(open_tab, server):
     tab = open_tab("/#library")
     row(tab, "Midnight Drive").click(modifiers=["Control"])
     row(tab, "Blue Hour").click(modifiers=["Control"])
-    bar(tab).locator('[data-bulk="edit"]').click()
-    panel = tab.page.locator("#edModal")
-    expect(panel).to_be_visible()
-    expect(tab.page.locator("#edTitle")).to_have_text("Edit tags of 2 tracks")
+    edit_tags(tab)
+    expect(tab.page.locator("#edModal")).to_be_visible()
+    expect(tab.page.locator("#edTitle")).to_have_text("Edit 2 tracks")
+    expect(tab.page.locator("#edStep")).to_have_text("1 of 3 · What")
+    expect(tab.page.locator("#edNext")).to_be_disabled()
 
-    set_field(tab, "genre", "set", "Tech House")
-    tab.page.locator("#edPreviewBtn").click()
+    sentence(tab, 0, "set", "genre", value="Tech House")
+    # the live summary: a dry run, nothing stored, nothing written
+    expect(tab.page.locator("#edLiveCounts")).to_have_text("2 changes on 2 tracks")
+    expect(tab.page.locator("#edLiveFirst li").first).to_contain_text("→ Tech House")
+    assert server.item(MIDNIGHT)["genre"] == "House"
+    assert server.http.get("/api/library/edits/1").status_code == 404
+
+    go_next(tab)
+    expect(tab.page.locator("#edStep")).to_have_text("2 of 3 · Check")
     expect(tab.page.locator("#edCounts")).to_have_text("2 changes on 2 tracks")
     expect(tab.page.locator(".ed-row")).to_have_count(2)
-    expect(tab.page.locator(".ed-row").first).to_contain_text("→ Tech House")
-    # a preview writes nothing
-    assert server.item(MIDNIGHT)["genre"] == "House"
-
     apply = tab.page.locator("#edApply")
     expect(apply).to_have_text("Change 2 tags on 2 tracks")
     apply.click()
+    expect(tab.page.locator("#edStep")).to_have_text("3 of 3 · Done")
     expect(tab.page.locator("#edResult")).to_have_text("Written to 2 files.")
     expect(tab.page.locator('.ed-row[data-state="applied"]')).to_have_count(2)
     expect(apply).to_be_hidden()
     assert server.item(MIDNIGHT)["genre"] == server.item(BLUE_HOUR)["genre"] == "Tech House"
     assert server.item("Late Train.mp3")["genre"] == "Disco"
-    tab.page.locator("#edModal [data-close]").first.click()
+    tab.page.locator("#edClose").click()
     expect(row(tab, "Midnight Drive")).to_contain_text("Tech House")
     expect(bar(tab)).to_be_hidden()
     assert tab.errors == [] and tab.dialogs == []
 
 
-def test_edit_tags_says_when_nothing_changes(open_tab, server):
+def test_the_now_hint_fills_in_a_value_and_nothing_to_change_keeps_next_off(open_tab, server):
     tab = open_tab("/#library", PHONE)
     long_press(tab, "Midnight Drive")
-    bar(tab).locator('[data-bulk="edit"]').click()
-    set_field(tab, "genre", "set", "House")
-    tab.page.locator("#edPreviewBtn").click()
-    expect(tab.page.locator("#edCounts")).to_contain_text("Nothing to change")
-    expect(tab.page.locator("#edApply")).to_be_hidden()
+    edit_tags(tab)
+    sentence(tab, 0, "set", "genre")
+    hint = tab.page.locator("#edRows .ed-s").nth(0).locator(".ed-now")
+    expect(hint).to_contain_text("Now: House (1)")
+    hint.locator(".ed-now-v", has_text="House").click()
+    expect(tab.page.locator("#edRows .ed-v").first).to_have_value("House")
+    expect(tab.page.locator("#edLiveCounts")).to_have_text("Nothing to change: the tracks already hold this.")
+    expect(tab.page.locator("#edNext")).to_be_disabled()
     assert tab.page.evaluate("document.documentElement.scrollWidth") <= PHONE["width"]
+    assert tab.errors == []
+
+
+def test_back_keeps_the_sentences_and_an_error_loses_nothing(open_tab, server):
+    tab = open_tab("/#library")
+    row(tab, "Midnight Drive").click(modifiers=["Control"])
+    edit_tags(tab)
+    sentence(tab, 0, "set", "album", value="Night Set")
+    sentence(tab, 1, "add", "title", value="(Live)", where="after")
+    expect(tab.page.locator("#edLiveCounts")).to_have_text("2 changes on 1 track")
+    expect(tab.page.locator("#edLiveFirst")).to_contain_text("Midnight Drive (Live)")
+    go_next(tab)
+    expect(tab.page.locator("#edStep")).to_have_text("2 of 3 · Check")
+    tab.page.locator("#edBack").click()
+    expect(tab.page.locator("#edStep")).to_have_text("1 of 3 · What")
+    sentences = tab.page.locator("#edRows .ed-s")
+    expect(sentences).to_have_count(2)
+    expect(sentences.nth(0).locator(".ed-v")).to_have_value("Night Set")
+    expect(sentences.nth(1).locator(".ed-where")).to_have_value("after")
+    # the server refuses (a year out of range): it says why, and the sentences stay
+    tab.page.route("**/api/library/edits", lambda route: route.fulfill(
+        status=400, content_type="application/json", body='{"detail": "the steps cannot be run"}'))
+    sentences.nth(0).locator(".ed-v").fill("Night Set 2")
+    expect(tab.page.locator("#edLive")).to_have_class(re.compile("is-error"))
+    expect(tab.page.locator("#edNext")).to_be_disabled()
+    expect(sentences.nth(0).locator(".ed-v")).to_have_value("Night Set 2")
+    expect(sentences).to_have_count(2)
+    assert [e for e in tab.errors if "400" not in e] == []
 
 
 # ------------------------------------------------ undo and the history (#48)
-def test_an_edit_is_undone_from_the_panel_and_from_the_history(open_tab, server):
+def test_an_edit_is_undone_from_the_dialog_and_from_the_history(open_tab, server):
     tab = open_tab("/#library")
     row(tab, "Midnight Drive").click(modifiers=["Control"])
-    bar(tab).locator('[data-bulk="edit"]').click()
-    set_field(tab, "genre", "set", "Tech House")
-    tab.page.locator("#edPreviewBtn").click()
+    edit_tags(tab)
+    sentence(tab, 0, "set", "genre", value="Tech House")
+    go_next(tab)
     tab.page.locator("#edApply").click()
     expect(tab.page.locator("#edResult")).to_have_text("Written to 1 file.")
     assert server.item(MIDNIGHT)["genre"] == "Tech House"
 
-    tab.page.locator("#edUndo").click()   # straight from the panel
+    tab.page.locator("#edUndo").click()   # straight from the dialog
     expect(tab.page.locator('.ed-row[data-state="applied"]')).to_contain_text("Tech House → House")
     assert server.item(MIDNIGHT)["genre"] == "House"
     tab.page.keyboard.press("Escape")
@@ -279,24 +342,17 @@ def test_an_edit_is_undone_from_the_panel_and_from_the_history(open_tab, server)
 
 
 # ------------------------------------------------ field operations (#50)
-def test_several_fields_and_the_whole_view_in_one_edit(open_tab, server):
+def test_several_sentences_over_the_whole_view_in_one_edit(open_tab, server):
     tab = open_tab("/#library")
-    tab.page.locator(".lib-gchip", has_text="House").click()   # a view of one genre
-    expect(tab.page.locator(".lib-row[data-id]")).to_have_count(1)
-    tab.page.locator(".lib-gchip", has_text="House").click()   # back to all
-    expect(tab.page.locator(".lib-row[data-id]")).to_have_count(len(TRACKS))
-    row(tab, "Midnight Drive").click(modifiers=["Control"])
-    bar(tab).locator('[data-bulk="edit"]').click()
-    expect(tab.page.locator("#edScopeAll")).to_have_text(f"All {len(TRACKS)} tracks in this view")
-    tab.page.locator('#edScope input[value="filter"]').check()
-    set_field(tab, "album", "set", "Night Set")
-    frow = tab.page.locator('.ed-frow[data-field="title"]')
-    frow.locator(".ed-op").select_option("replace")
-    frow.locator(".ed-find").fill("drive")
-    frow.locator(".ed-with").fill("Ride")
-    tab.page.locator("#edPreviewBtn").click()
+    tab.page.locator("#libSelectBtn").click()
+    tab.page.locator("#libSelAll").click()
+    expect(tab.page.locator("#libSelCount")).to_contain_text(str(len(TRACKS)))
+    edit_tags(tab)
+    sentence(tab, 0, "set", "album", value="Night Set")
+    sentence(tab, 1, "replace", "title", find="drive", with_="Ride")
     # every track gets the album; one title holds "Drive" (case is ignored by default)
-    expect(tab.page.locator("#edCounts")).to_have_text(f"{len(TRACKS) + 1} changes on {len(TRACKS)} tracks")
+    expect(tab.page.locator("#edLiveCounts")).to_have_text(f"{len(TRACKS) + 1} changes on {len(TRACKS)} tracks")
+    go_next(tab)
     expect(tab.page.locator("#edNotes")).to_contain_text("downloads")
     tab.page.locator("#edApply").click()
     expect(tab.page.locator("#edResult")).to_have_text(f"Written to {len(TRACKS)} files.")
@@ -306,23 +362,25 @@ def test_several_fields_and_the_whole_view_in_one_edit(open_tab, server):
 
 
 # ------------------------------------------------------- rule sets (#49)
-def test_cleanup_with_a_rule_set_and_a_change_left_out(open_tab, server):
+def test_clean_up_with_a_cleanup_card_and_a_change_left_out(open_tab, server):
     server.music.mp3("Messy.mp3", seed=9, title="night drive (original mix) [free download]",
                      artist="Nova ft Kito", genre="tech-house")
     server.http.post("/api/library/rescan")
     server.wait_for_index(len(TRACKS) + 1)
     tab = open_tab("/#library")
     row(tab, "free download").click(modifiers=["Control"])
-    bar(tab).locator('[data-bulk="edit"]').click()
-    tab.page.locator('.ed-tab[data-tab="cleanup"]').click()
-    expect(tab.page.locator("#edSet")).to_have_value(str(server.http.get("/api/library/rulesets").json()[0]["id"]))
-    expect(tab.page.locator(".ed-rule")).to_have_count(11)
-    expect(tab.page.locator("#edSetNote")).to_be_visible()   # built in: copy to change
-    tab.page.locator("#edPreviewBtn").click()
+    edit_tags(tab)
+    choose(tab, "cleanup")
+    card = tab.page.locator("#edSets .ed-set")
+    expect(card).to_have_count(1)
+    expect(card).to_have_attribute("aria-checked", "true")
+    expect(card).to_contain_text("Standard cleanup")
+    expect(tab.page.locator("#edCustom")).to_be_hidden()   # the rules wait behind Customise
+    expect(tab.page.locator("#edLiveCounts")).to_have_text("3 changes on 1 track")
+    go_next(tab)
     expect(tab.page.locator(".ed-track")).to_have_count(1)
     expect(tab.page.locator(".ed-row")).to_have_count(3)    # title, artist, genre
-    expect(tab.page.locator(".ed-new mark").first).to_be_visible()   # the changed part is marked
-    # leave the genre out
+    expect(tab.page.locator("#edList .ed-new mark").first).to_be_visible()   # the changed part is marked
     genre = tab.page.locator(".ed-row", has_text="tech-house")
     genre.locator("input[data-change]").uncheck()
     expect(genre).to_have_attribute("data-state", "excluded")
@@ -334,28 +392,32 @@ def test_cleanup_with_a_rule_set_and_a_change_left_out(open_tab, server):
     assert tab.errors == []
 
 
-def test_a_copy_of_the_built_in_set_can_be_saved_changed_and_removed(open_tab, server):
+def test_customise_saves_a_copy_of_the_built_in_cleanup_changes_and_removes_it(open_tab, server):
     tab = open_tab("/#library")
     row(tab, "Midnight Drive").click(modifiers=["Control"])
-    bar(tab).locator('[data-bulk="edit"]').click()
-    tab.page.locator('.ed-tab[data-tab="cleanup"]').click()
+    edit_tags(tab)
+    choose(tab, "cleanup")
+    tab.page.locator("#edCustomise").click()
     expect(tab.page.locator(".ed-rule")).to_have_count(11)
+    expect(tab.page.locator("#edSetNote")).to_be_visible()   # built in: copy to change
     tab.page.locator(".ed-rule").nth(0).locator("[data-on]").uncheck()
     tab.page.locator("#edSetCopy").click()
     tab.page.locator("#edSetName").fill("Mine")
     tab.page.locator("#edSetNewSave").click()
     expect(tab.page.locator(".ed-rule")).to_have_count(10)
+    expect(tab.page.locator("#edSets .ed-set")).to_have_count(2)
+    expect(tab.page.locator('#edSets .ed-set[aria-checked="true"]')).to_contain_text("Mine")
     expect(tab.page.locator("#edSetSave")).to_be_visible()
     sets = server.http.get("/api/library/rulesets").json()
     assert [s["name"] for s in sets] == ["Standard cleanup", "Mine"] and len(sets[1]["steps"]) == 10
     tab.page.locator(".ed-rule").nth(1).locator('[data-move="-1"]').click()
     tab.page.locator("#edSetSave").click()
-    expect(tab.page.locator("#toast")).to_have_text("Rule set saved")
+    expect(tab.page.locator("#toast")).to_have_text("Cleanup saved")
     mine = server.http.get("/api/library/rulesets").json()[1]
     assert [s["rule"] for s in mine["steps"][:2]] == [sets[1]["steps"][1]["rule"], sets[1]["steps"][0]["rule"]]
     tab.page.locator("#edSetDelete").click()
     tab.page.locator("#confirmYes").click()
-    expect(tab.page.locator("#edSet option")).to_have_count(1)
+    expect(tab.page.locator("#edSets .ed-set")).to_have_count(1)
     assert tab.dialogs == [] and tab.errors == []
 
 
@@ -368,14 +430,13 @@ def test_a_new_cover_for_the_selection_and_its_undo(open_tab, server, tmp_path):
         "a5c2b4f10000000049454e44ae426082"))
     tab = open_tab("/#library")
     row(tab, "Midnight Drive").click(modifiers=["Control"])
-    bar(tab).locator('[data-bulk="edit"]').click()
-    frow = tab.page.locator('.ed-frow[data-field="cover"]')
-    frow.locator(".ed-op").select_option("set_cover")
-    tab.page.locator("#edPreviewBtn").click()
-    expect(tab.page.locator("#toast")).to_have_text("Choose an image for the cover.")
-    frow.locator(".ed-file-in").set_input_files(str(image))
-    tab.page.locator("#edPreviewBtn").click()
-    expect(tab.page.locator(".ed-row")).to_contain_text("Cover: no cover → new image")
+    edit_tags(tab)
+    sentence(tab, 0, "set", "cover")
+    expect(tab.page.locator("#edLiveCounts")).to_have_text("Write a change to see what it does.")
+    tab.page.locator("#edRows .ed-file-in").set_input_files(str(image))
+    expect(tab.page.locator("#edRows .ed-pick")).to_contain_text("cover.png")
+    expect(tab.page.locator("#edLiveFirst")).to_contain_text("Cover: no cover → new image")
+    go_next(tab)
     tab.page.locator("#edApply").click()
     expect(tab.page.locator("#edResult")).to_have_text("Written to 1 file.")
     assert tagger.read_cover(server.music.path(MIDNIGHT))[0] == image.read_bytes()
@@ -388,25 +449,25 @@ def test_a_new_cover_for_the_selection_and_its_undo(open_tab, server, tmp_path):
     assert [e for e in tab.errors if "404" not in e] == []
 
 
-# ------------------------------------------------- the phone sheet (#52)
-def test_on_a_phone_the_edit_is_three_steps_over_hundreds_of_changes(open_tab, server):
+# ----------------------------------------------- the same steps on a phone (#52)
+def test_on_a_phone_the_same_three_steps_over_hundreds_of_changes(open_tab, server):
     for n in range(150):
         server.music.mp3(f"Bulk/{n:03}.mp3", seed=100 + n, title=f"Track {n}", artist="Nova", genre="House")
     server.http.post("/api/library/rescan")
     server.wait_for_index(len(TRACKS) + 150)
     tab = open_tab("/#library", PHONE)
     long_press(tab, "Track 149")   # the newest, so on screen
-    bar(tab).locator('[data-bulk="edit"]').click()
+    tab.page.locator("#libSelAll").click()
+    edit_tags(tab)
     expect(tab.page.locator("#edStep")).to_have_text("1 of 3 · What")
-    expect(tab.page.locator(".ed-quick-set")).to_have_count(1)
-    expect(tab.page.locator(".ed-tabs")).to_be_hidden()
-    tab.page.locator('#edScope input[value="filter"]').check()
-    set_field(tab, "genre", "set", "Tech House")
-    set_field(tab, "album", "set", "Bulk")
-    tab.page.locator("#edPreviewBtn").click()
+    sentence(tab, 0, "set", "genre", value="Tech House")
+    sentence(tab, 1, "set", "album", value="Bulk")
+    total = len(TRACKS) + 150
+    expect(tab.page.locator("#edLiveCounts")).to_have_text(f"{2 * total} changes on {total} tracks")
+    assert tab.page.evaluate("document.documentElement.scrollWidth") <= PHONE["width"]
+    go_next(tab)
 
     expect(tab.page.locator("#edStep")).to_have_text("2 of 3 · Check")
-    total = len(TRACKS) + 150
     expect(tab.page.locator("#edCounts")).to_have_text(f"{2 * total} changes on {total} tracks")
     expect(tab.page.locator(".ed-card")).to_have_count(total)
     assert tab.page.evaluate("document.documentElement.scrollWidth") <= PHONE["width"]
@@ -421,7 +482,7 @@ def test_on_a_phone_the_edit_is_three_steps_over_hundreds_of_changes(open_tab, s
     expect(apply).to_have_text(f"Change {2 * total - 3} tags on {total - 1} tracks")
     apply.click()
 
-    expect(tab.page.locator("#edStep")).to_have_text("3 of 3 · Apply")
+    expect(tab.page.locator("#edStep")).to_have_text("3 of 3 · Done")
     expect(tab.page.locator("#edResult")).to_have_text(f"Written to {total - 1} files.", timeout=60_000)
     expect(tab.page.locator(".ed-card")).to_have_count(0)    # nothing failed
     expect(tab.page.locator("#edUndo")).to_be_visible()
@@ -430,19 +491,37 @@ def test_on_a_phone_the_edit_is_three_steps_over_hundreds_of_changes(open_tab, s
     assert tab.errors == []
 
 
-def test_back_returns_to_the_first_step_and_rule_names_speak_italian(open_tab, server):
+def test_closing_during_the_apply_leaves_it_running_and_a_toast_offers_undo(open_tab, server):
+    tab = open_tab("/#library")
+    row(tab, "Midnight Drive").click(modifiers=["Control"])
+    edit_tags(tab)
+    sentence(tab, 0, "set", "genre", value="Tech House")
+    go_next(tab)
+    tab.page.locator("#edApply").click()
+    tab.page.keyboard.press("Escape")
+    expect(tab.page.locator("#toast")).to_contain_text("Edited 1 track")
+    expect(tab.page.locator("#toast .toast-act")).to_have_text("Undo")
+    assert server.item(MIDNIGHT)["genre"] == "Tech House"
+    tab.page.locator("#toast .toast-act").click()
+    expect(tab.page.locator("#toast")).to_contain_text("Written to 1 file.")
+    assert server.item(MIDNIGHT)["genre"] == "House"
+    assert tab.errors == []
+
+
+def test_the_dialog_speaks_italian_and_the_cleanup_cards_name_their_rules(open_tab, server):
     assert server.http.put("/api/settings", json={"language": "it"}).status_code == 200
     tab = open_tab("/#library", PHONE)
     expect(tab.page.locator("html")).to_have_attribute("lang", "it")
     long_press(tab, "Midnight Drive")
-    bar(tab).locator('[data-bulk="edit"]').click()
+    edit_tags(tab)
     expect(tab.page.locator("#edStep")).to_have_text("1 di 3 · Cosa")
-    quick = tab.page.locator(".ed-quick-set")
-    expect(quick).to_contain_text("Pulizia standard")
-    expect(quick).to_contain_text("Togli il testo promozionale")
-    quick.click()   # one tap: the set's preview
-    expect(tab.page.locator("#edStep")).to_have_text("2 di 3 · Controlla")
-    tab.page.locator("#edBack").click()
-    expect(tab.page.locator("#edStep")).to_have_text("1 di 3 · Cosa")
-    expect(quick).to_be_visible()
+    expect(tab.page.locator('.ed-choice[data-mode="cleanup"]')).to_contain_text("Pulisci")
+    choose(tab, "cleanup")
+    card = tab.page.locator("#edSets .ed-set")
+    expect(card).to_contain_text("Pulizia standard")
+    expect(card).to_contain_text("Togli il testo promozionale")
+    choose(tab, "fields")
+    expect(tab.page.locator("#edRows .ed-verb").first).to_have_value("set")
+    expect(tab.page.locator("#edRows .ed-sentence").first).to_contain_text("Imposta")
+    expect(tab.page.locator("#edAddRow")).to_have_text("+ Aggiungi una modifica")
     assert tab.errors == []

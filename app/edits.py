@@ -61,6 +61,7 @@ FINISHED = ("applied", "cancelled", "interrupted")   # in the history; may be un
 UNUSED = ("preview", "expired", "discarded")          # never applied: purged after a day
 DAY = 24 * 3600
 COVER_OPS = ("set_cover", "clear_cover")
+DRY_SHOWN = 3          # changes a dry run answers, as before → after
 HAD_COVER = "cover"    # a cover change's old value before it is written: the file had one
 # Why a selected track takes no part (design 3.3).
 SKIPPED_STATE = {"trashed": "in the trash", "missing": "not on disk", "gone": "not in the library"}
@@ -123,6 +124,15 @@ def _steps(raw) -> list[dict]:
     except rules.RuleError as exc:
         raise LibraryError(400, str(exc)) from None
     return raw
+
+
+def _selected(ids: list[int], skipped: dict[int, str], unchanged: list[int]) -> dict:
+    """The counts a preview adds about the selection itself."""
+    by_reason: dict[str, int] = {}
+    for why in skipped.values():
+        by_reason[why] = by_reason.get(why, 0) + 1
+    return {"selected": len(ids), "unchanged": len(unchanged), "skipped": len(skipped),
+            "skipped_by_reason": by_reason}
 
 
 def _label(steps: list[dict]) -> str:
@@ -194,15 +204,32 @@ class Edits:
                 raise LibraryError(404, "no such rule set")
             steps = chosen["steps"] if steps is None else steps
             label = chosen["name"]
-        eid, skipped_by_id, unchanged = self._store(ids, _steps(steps), label)
-        skipped: dict[str, int] = {}
-        for why in skipped_by_id.values():
-            skipped[why] = skipped.get(why, 0) + 1
+        steps = _steps(steps)
+        if body.get("dry") is True:
+            return self._dry(ids, steps)
+        eid, skipped_by_id, unchanged = self._store(ids, steps, label)
         out = self.get(eid)
         assert out is not None
-        out["counts"].update(selected=len(ids), unchanged=len(unchanged),
-                             skipped=len(skipped_by_id), skipped_by_reason=skipped)
+        out["counts"].update(_selected(ids, skipped_by_id, unchanged))
         return out
+
+    def _dry(self, ids: list[int], steps: list[dict]) -> dict:
+        """A dry run (design 4.10, the live preview): the counts of the preview
+        and its first changes, and nothing stored."""
+        rows, skipped_by_id, unchanged, changes = self._compute(ids, steps)
+        by_field: dict[str, int] = {}
+        by_state: dict[str, int] = {}
+        for c in changes:
+            by_field[c[2]] = by_field.get(c[2], 0) + 1
+            by_state[c[7]] = by_state.get(c[7], 0) + 1
+        counts = {"changed": len({c[0] for c in changes}), "changes": len(changes),
+                  "by_field": by_field, "by_state": by_state,
+                  "warnings": sum(c[6] != "[]" for c in changes),
+                  **_selected(ids, skipped_by_id, unchanged)}
+        first = [{"file_id": c[0], "path": rows[c[0]]["path"], "field": c[2],
+                  "old": _decode(c[2], c[3]), "new": _decode(c[2], c[4]),
+                  "warnings": json.loads(c[6]), "state": c[7]} for c in changes[:DRY_SHOWN]]
+        return {"dry": True, "counts": counts, "first": first}
 
     def _selection(self, raw) -> list[int]:
         """The tracks of a selection, frozen now (design 3.3): the ids given,
@@ -217,10 +244,11 @@ class Edits:
             raise LibraryError(400, "selection must hold the track ids or a filter")
         return library.check_ids(raw["ids"])
 
-    def _store(self, ids: list[int], steps: list[dict],
-               label: str | None = None) -> tuple[int, dict[int, str], list[int]]:
-        """Run the steps over the index and store the preview: its id, the
-        tracks left out with why, and the tracks the steps leave as they are."""
+    def _compute(self, ids: list[int], steps: list[dict]) -> tuple[
+            dict[int, dict], dict[int, str], list[int], list[tuple]]:
+        """Run the steps over the index: the rows read, the tracks left out
+        with why, the tracks the steps leave as they are, and the changes as
+        the rows of `edit_changes` (without the edit's id)."""
         rows = self._rows(ids)
         skipped: dict[int, str] = {}
         unchanged: list[int] = []
@@ -257,6 +285,13 @@ class Edits:
                 changes.append((fid, row["audio_id"], f, _encode(before[f]),
                                 _encode(result.fields[f]), json.dumps(result.by.get(f, [])),
                                 json.dumps(warnings), state))
+        return rows, skipped, unchanged, changes
+
+    def _store(self, ids: list[int], steps: list[dict],
+               label: str | None = None) -> tuple[int, dict[int, str], list[int]]:
+        """Run the steps over the index and store the preview: its id, the
+        tracks left out with why, and the tracks the steps leave as they are."""
+        _, skipped, unchanged, changes = self._compute(ids, steps)
         rev = self.lib.rev()
         with self.db.transaction() as conn:
             eid = conn.execute(

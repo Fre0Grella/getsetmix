@@ -55,9 +55,24 @@ async def library_ids(q: str = "", genre: str = "", folder: str = "", state: str
 
 
 @router.get("/facets")
-async def library_facets(state: str = "present"):
-    """Genres and folders with their counts, for the filters."""
+async def library_facets(state: str = "present", ids: str = "", values: bool = False,
+                         q: str = "", genre: str = "", folder: str = "", artist: str = "",
+                         problem: str = ""):
+    """Genres and folders with their counts, for the filters. With `ids`
+    (comma-separated) or `values=true` and the list's filter: what those
+    tracks hold now, per field, for the edit dialog's hint."""
     try:
+        if ids:
+            try:
+                picked = [int(i) for i in ids.split(",")]
+            except ValueError:
+                picked = []
+            if not picked or min(picked) < 1:
+                raise HTTPException(400, "ids must be a list of track ids")
+            return await _call(library.current().held, picked)
+        if values:
+            return await _call(lambda: library.current().held(
+                None, q=q, genre=genre, folder=folder, artist=artist, problem=problem))
         return await asyncio.to_thread(library.current().facets, state)
     except ValueError as exc:
         raise HTTPException(400, str(exc)) from None
@@ -101,8 +116,10 @@ async def library_bulk(body: Annotated[dict, Body()]):
 # ------------------------------------------------- batch editing (edits)
 @router.post("/edits", status_code=201)
 async def make_edit(body: Annotated[dict, Body()]):
-    """Preview an edit: a selection and steps; the changes are stored, not written."""
-    return await _call(edits.current().preview, body)
+    """Preview an edit: a selection and steps; the changes are stored, not
+    written. With `"dry": true` nothing is stored and the answer is 200."""
+    out = await _call(edits.current().preview, body)
+    return JSONResponse(out) if out.get("dry") else out
 
 
 @router.get("/edits")

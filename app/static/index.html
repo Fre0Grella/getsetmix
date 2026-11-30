@@ -388,8 +388,10 @@
     </form>
   </div>
 
-  <!-- Batch editing (edits.js): one field for the selected tracks, previewed, then written. -->
-  <div id="edModal" class="modal modal--panel hidden" role="dialog" aria-modal="true" aria-labelledby="edTitle">
+  <!-- Batch editing (edits.js, design 4.10): one dialog in three steps, a
+       sheet on a phone and centred on a computer. 1 What: a cleanup or field
+       changes written as sentences, with a live summary; 2 Check; 3 Done. -->
+  <div id="edModal" class="modal ed-modal hidden" role="dialog" aria-modal="true" aria-labelledby="edTitle" data-step="1">
     <div class="modal-card">
       <div class="modal-head">
         <div class="ed-head">
@@ -401,39 +403,44 @@
         </button>
       </div>
       <div class="modal-body ed-body">
-        <!-- On a phone (design 4.3): 1 What, 2 Check, 3 Apply. A rule set is one tap. -->
-        <section id="edQuick" class="ed-quick" aria-labelledby="edQuickTitle">
-          <h3 id="edQuickTitle" class="ed-sub" data-i18n="edQuickTitle">Clean up with a rule set</h3>
-          <div id="edQuickSets" class="ed-quick-sets"></div>
-          <h3 class="ed-sub" data-i18n="edOrField">Or change fields</h3>
+        <section id="edWhat" class="ed-what" data-mode="">
+          <div class="ed-choices" role="group">
+            <button type="button" class="ed-choice" data-mode="cleanup" aria-pressed="false">
+              <strong data-i18n="edModeCleanup">Clean up</strong>
+              <small data-i18n="edModeCleanupHint">Tidy titles, artists and genres with a set of rules</small>
+            </button>
+            <button type="button" class="ed-choice" data-mode="fields" aria-pressed="false">
+              <strong data-i18n="edModeFields">Change fields</strong>
+              <small data-i18n="edModeFieldsHint">Set, replace, add or clear a value</small>
+            </button>
+          </div>
+          <div id="edCleanup" class="ed-cleanup">
+            <div id="edSets" class="ed-sets" role="radiogroup" aria-label="Cleanup" data-i18n-aria="edModeCleanup"></div>
+            <button id="edCustomise" type="button" class="ed-link" aria-expanded="false" aria-controls="edCustom" data-i18n="edCustomise">Customise</button>
+            <div id="edCustom" class="ed-custom hidden">
+              <p id="edSetNote" class="ed-more hidden"></p>
+              <ol id="edRules" class="ed-rules"></ol>
+              <div class="ed-setbar">
+                <button id="edSetSave" type="button" class="btn btn-quiet hidden" data-i18n="edSetSave">Save</button>
+                <button id="edSetCopy" type="button" class="btn btn-quiet" data-i18n="edSetCopy">Save as new</button>
+                <button id="edSetDelete" type="button" class="btn btn-quiet hidden" data-i18n="edSetDelete">Delete</button>
+              </div>
+              <div id="edSetNew" class="ed-setbar hidden">
+                <input id="edSetName" type="text" spellcheck="false" placeholder="Name of the new cleanup" data-i18n-ph="edSetName" aria-label="Name of the new cleanup" data-i18n-aria="edSetName" />
+                <button id="edSetNewSave" type="button" class="btn btn-quiet" data-i18n="edSetSave">Save</button>
+              </div>
+            </div>
+          </div>
+          <div id="edFields" class="ed-fields">
+            <div id="edRows" class="ed-rows"></div>
+            <button id="edAddRow" type="button" class="ed-link" data-i18n="edAddRow">+ Add a change</button>
+          </div>
+          <div id="edLive" class="ed-live" aria-live="polite">
+            <p id="edLiveCounts" class="ed-counts"></p>
+            <ul id="edLiveFirst" class="ed-live-first"></ul>
+          </div>
         </section>
-        <form id="edForm" class="ed-form" novalidate autocomplete="off">
-          <fieldset id="edScope" class="ed-scope hidden">
-            <label><input type="radio" name="edScope" value="ids" checked /> <span id="edScopeIds"></span></label>
-            <label><input type="radio" name="edScope" value="filter" /> <span id="edScopeAll"></span></label>
-          </fieldset>
-          <div class="ed-tabs" role="tablist">
-            <button type="button" role="tab" class="ed-tab" data-tab="fields" aria-selected="true" aria-controls="edFields" data-i18n="edTabFields">Fields</button>
-            <button type="button" role="tab" class="ed-tab" data-tab="cleanup" aria-selected="false" aria-controls="edCleanup" data-i18n="edTabCleanup">Cleanup</button>
-          </div>
-          <div id="edFields" class="ed-fields" role="tabpanel"></div>
-          <div id="edCleanup" class="ed-cleanup hidden" role="tabpanel">
-            <div class="ed-setbar">
-              <select id="edSet" class="ed-select" aria-label="Rule set" data-i18n-aria="edRuleSet"></select>
-              <button id="edSetSave" type="button" class="btn btn-quiet hidden" data-i18n="edSetSave">Save</button>
-              <button id="edSetCopy" type="button" class="btn btn-quiet" data-i18n="edSetCopy">Save as new</button>
-              <button id="edSetDelete" type="button" class="btn btn-quiet hidden" data-i18n="edSetDelete">Delete</button>
-            </div>
-            <p id="edSetNote" class="ed-more hidden"></p>
-            <div id="edSetNew" class="ed-setbar hidden">
-              <input id="edSetName" type="text" spellcheck="false" placeholder="Name of the new set" data-i18n-ph="edSetName" aria-label="Name of the new set" data-i18n-aria="edSetName" />
-              <button id="edSetNewSave" type="button" class="btn btn-quiet" data-i18n="edSetSave">Save</button>
-            </div>
-            <ol id="edRules" class="ed-rules"></ol>
-          </div>
-          <button id="edPreviewBtn" type="submit" class="btn btn-primary" data-i18n="edPreview">Preview</button>
-        </form>
-        <section id="edPreview" class="ed-preview hidden" aria-live="polite">
+        <section id="edPreview" class="ed-preview" aria-live="polite">
           <p id="edCounts" class="ed-counts"></p>
           <p id="edNotes" class="lib-note ed-notes"></p>
           <div id="edProgress" class="lib-progress ed-progress hidden" role="status">
@@ -446,10 +453,11 @@
         </section>
       </div>
       <div class="modal-foot">
-        <button type="button" class="btn btn-quiet" data-close data-i18n="close">Close</button>
         <button id="edBack" type="button" class="btn btn-quiet" data-i18n="edBack">Back</button>
+        <button id="edClose" type="button" class="btn btn-quiet" data-close data-i18n="close">Close</button>
         <button id="edStop" type="button" class="btn btn-danger hidden" data-i18n="edStop">Stop</button>
         <button id="edUndo" type="button" class="btn btn-quiet hidden" data-i18n="edUndo">Undo</button>
+        <button id="edNext" type="button" class="btn btn-primary" disabled data-i18n="edNext">Next</button>
         <button id="edApply" type="button" class="btn btn-primary hidden"></button>
       </div>
     </div>
