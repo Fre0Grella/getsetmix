@@ -15,7 +15,7 @@ def render(active_downloads: int) -> str:
             lines.append(f"{name}{labels} {value:g}")
 
     metric("getsetmix_jobs", "Job counts by status", "gauge",
-           [('{status="%s"}' % k, v) for k, v in sorted(s["status_counts"].items())])
+           [(f'{{status="{k}"}}', v) for k, v in sorted(s["status_counts"].items())])
     metric("getsetmix_active_downloads", "Downloads currently in flight", "gauge",
            [("", active_downloads)])
     metric("getsetmix_download_duration_seconds_sum",
@@ -25,7 +25,7 @@ def render(active_downloads: int) -> str:
            "Number of completed downloads measured", "counter",
            [("", s["download_seconds_count"])])
     metric("getsetmix_errors_total", "Download errors by source", "counter",
-           [('{source="%s"}' % k, v) for k, v in sorted(s["errors_by_source"].items())])
+           [(f'{{source="{k}"}}', v) for k, v in sorted(s["errors_by_source"].items())])
     metric("getsetmix_songs_downloaded", "Songs downloaded per window", "gauge", [
         ('{window="30d"}', s["songs_30d"]),
         ('{window="365d"}', s["songs_365d"]),

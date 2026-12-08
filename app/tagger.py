@@ -13,6 +13,7 @@ Two paths:
 from __future__ import annotations
 
 import base64
+import contextlib
 import enum
 import os
 import shutil
@@ -228,7 +229,7 @@ def _set_text_id3(tags: ID3, field: str, value: str | int | None) -> None:
         tags.add(frame(encoding=3, text=value))
 
 
-def _edit_mp3(path: str, changes: dict, cover: Cover | None | _Keep = KEEP) -> None:
+def _edit_mp3(path: str, changes: dict, cover: Cover | _Keep | None = KEEP) -> None:
     audio = MP3(path)
     if audio.tags is None:
         audio.add_tags()
@@ -243,7 +244,7 @@ def _edit_mp3(path: str, changes: dict, cover: Cover | None | _Keep = KEEP) -> N
     audio.save(v2_version=4)
 
 
-def _edit_flac(path: str, changes: dict, cover: Cover | None | _Keep = KEEP) -> None:
+def _edit_flac(path: str, changes: dict, cover: Cover | _Keep | None = KEEP) -> None:
     audio = FLAC(path)
     if audio.tags is None:
         audio.add_tags()
@@ -275,13 +276,11 @@ def _keep_owner(source: Path, copy: Path) -> None:
     if chown is None:
         return
     st = source.stat()
-    try:
+    with contextlib.suppress(OSError):
         chown(copy, st.st_uid, st.st_gid)
-    except OSError:
-        pass
 
 
-def edit_file(path: str | Path, changes: dict, cover: Cover | None | _Keep = KEEP) -> None:
+def edit_file(path: str | Path, changes: dict, cover: Cover | _Keep | None = KEEP) -> None:
     """Write `changes` (any of EDIT_FIELDS) into the file at path, atomically.
 
     `cover` is KEEP (the default: the cover is not touched), None (every

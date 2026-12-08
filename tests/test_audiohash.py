@@ -37,7 +37,7 @@ def test_same_audio_shares_one_id(group):
 def test_different_audio_gets_different_ids():
     for files in EXPECTED["different"]:
         ids = [audiohash.audio_id(FIXTURES / rel) for rel in files]
-        for (a, ida), (b, idb) in combinations(zip(files, ids), 2):
+        for (a, ida), (b, idb) in combinations(zip(files, ids, strict=True), 2):
             assert ida != idb, f"{a} and {b} share {ida}"
 
 
