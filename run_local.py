@@ -104,8 +104,10 @@ def main() -> None:
         open_window(url, profile)
         return
 
+    # Imported here, after the environment above is set: app.config reads it on import.
     import uvicorn
-    from app.main import app  # noqa: WPS433 (after env is set)
+
+    from app.main import app
 
     server = uvicorn.Server(uvicorn.Config(app, host=args.host, port=args.port, log_level="info"))
 

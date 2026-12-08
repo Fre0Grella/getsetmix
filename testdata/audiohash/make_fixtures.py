@@ -175,7 +175,7 @@ def iff_chunk(kind: bytes, body: bytes) -> bytes:
 
 def ieee_extended(value: float) -> bytes:
     """An 80-bit IEEE 754 extended float, as AIFF stores the sample rate."""
-    exponent = int(math.floor(math.log2(value)))
+    exponent = math.floor(math.log2(value))
     mantissa = int(value * (1 << (63 - exponent)))
     return struct.pack(">HQ", exponent + 16383, mantissa)
 
@@ -207,9 +207,7 @@ class Fixtures:
         assert path.read_bytes() != base, f"{rel}: tagging changed nothing"
 
 
-def build(work: Path) -> Fixtures:
-    fx = Fixtures()
-
+def build_mp3(fx: Fixtures, work: Path) -> bytes:
     # ------------------------------------------------------------------ MP3
     # ffmpeg writes the LAME "Info" frame first and no tag at all, so the
     # untagged file is the payload.
@@ -277,7 +275,10 @@ def build(work: Path) -> Fixtures:
     fx.put("mp3/other-audio.mp3", other, audio_id(other), None)
     mpeg1 = mp3(440, 44100, 0.1, 64)
     fx.put("mp3/mpeg1.mp3", mpeg1, audio_id(mpeg1), None)
+    return plain
 
+
+def build_flac(fx: Fixtures, work: Path) -> bytes:
     # ----------------------------------------------------------------- FLAC
     def flac(freq: int) -> bytes:
         out = work / f"sine{freq}.flac"
@@ -325,7 +326,10 @@ def build(work: Path) -> Fixtures:
 
     other = flac(880)
     fx.put("flac/other-audio.flac", other, audio_id(flac_frames(other)), None)
+    return bare
 
+
+def build_wav(fx: Fixtures) -> bytes:
     # ------------------------------------------------------------------ WAV
     fmt = struct.pack("<HHIIHH", 1, 1, 8000, 16000, 2, 16)
     data = pcm16(440, 8000, 0.15, big_endian=False)
@@ -352,7 +356,10 @@ def build(work: Path) -> Fixtures:
     other_data = pcm16(880, 8000, 0.15, big_endian=False)
     fx.put("wav/other-audio.wav", wav([riff_chunk(b"fmt ", fmt), riff_chunk(b"data", other_data)]),
            audio_id(fmt + other_data), None)
+    return plain_wav
 
+
+def build_aiff(fx: Fixtures) -> bytes:
     # ----------------------------------------------------------------- AIFF
     def comm(frames_count: int) -> bytes:
         return struct.pack(">hIh", 1, frames_count, 16) + ieee_extended(8000.0)
@@ -380,7 +387,10 @@ def build(work: Path) -> Fixtures:
     fx.put("aiff/other-audio.aiff",
            aiff([iff_chunk(b"COMM", comm_body), iff_chunk(b"SSND", other_ssnd)]),
            audio_id(comm_body + other_ssnd), None)
+    return plain_aiff
 
+
+def build_m4a(fx: Fixtures, work: Path) -> bytes:
     # ------------------------------------------------------------------ MP4
     def m4a(freq: int, faststart: bool) -> bytes:
         out = work / f"sine{freq}-{int(faststart)}.m4a"
@@ -418,7 +428,11 @@ def build(work: Path) -> Fixtures:
     fx.tagged("m4a/cover.m4a", early, want, "m4a", mp4_cover)
     other = m4a(880, faststart=True)
     fx.put("m4a/other-audio.m4a", other, audio_id(mdat_payload(other)), None)
+    return late
 
+
+def build_fallbacks(fx: Fixtures, work: Path, *, plain: bytes, bare: bytes, plain_wav: bytes,
+                    plain_aiff: bytes, late: bytes) -> None:
     # ------------------------------------------------------------ fallbacks
     def fallback(rel: str, data: bytes) -> None:
         fx.put(rel, data, fallback_id(data), None)
@@ -440,6 +454,16 @@ def build(work: Path) -> Fixtures:
     tag_too_long = b"ID3\x04\x00\x00" + syncsafe(100000) + plain[:500]
     fallback("fallback/tag-past-end.mp3", tag_too_long)
     fallback("fallback/rf64.wav", b"RF64" + plain_wav[4:])
+
+
+def build(work: Path) -> Fixtures:
+    fx = Fixtures()
+    plain = build_mp3(fx, work)
+    bare = build_flac(fx, work)
+    plain_wav = build_wav(fx)
+    plain_aiff = build_aiff(fx)
+    late = build_m4a(fx, work)
+    build_fallbacks(fx, work, plain=plain, bare=bare, plain_wav=plain_wav, plain_aiff=plain_aiff, late=late)
 
     # ------------------------------------------------------- must differ
     reps = [files[0] for files in fx.same.values()]

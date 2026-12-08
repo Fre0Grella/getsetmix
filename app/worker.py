@@ -81,7 +81,7 @@ class Worker:
         while True:
             try:
                 tid = await asyncio.wait_for(self._queue.get(), timeout=30)
-            except asyncio.TimeoutError:
+            except TimeoutError:
                 return  # idle runner exits; recreated on next batch
             try:
                 if self._cancel.is_set():

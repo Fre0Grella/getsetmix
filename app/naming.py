@@ -21,7 +21,7 @@ def sanitize_component(value: str) -> str:
 def render_filename(template: str, meta: dict) -> str:
     out = template
     for token in TOKENS:
-        out = out.replace("{%s}" % token, sanitize_component(str(meta.get(token) or "")))
+        out = out.replace(f"{{{token}}}", sanitize_component(str(meta.get(token) or "")))
     # collapse separators left behind by empty tokens
     out = re.sub(r"\s*[-–—_]\s*(?=[-–—_])", " ", out)          # "- -" -> "-"
     out = re.sub(r"(\(\s*\)|\[\s*\]|\{\s*\})", "", out)        # empty brackets

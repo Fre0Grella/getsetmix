@@ -137,7 +137,7 @@ def test_a_full_date_is_left_alone_when_the_year_is_not_edited(lib, music, rich_
 
 def test_empty_values_clear_the_tag(lib, music, rich_mp3, rich_flac):
     lib.reconcile()
-    for rel, path in (("Night Drive.mp3", rich_mp3), ("Night Drive.flac", rich_flac)):
+    for rel in ("Night Drive.mp3", "Night Drive.flac"):
         item = lib.write_tags(_row(lib, rel)["id"],
                               {"album": "", "year": None, "comment": ""}).item
         assert (item["album"], item["year"], item["comment"]) == ("", None, "")

@@ -12,8 +12,8 @@ def client(tmp_path, monkeypatch):
     # fresh module state per test
     import app.config
     import app.db
-    import app.worker
     import app.main
+    import app.worker
     importlib.reload(app.config)
     importlib.reload(app.db)
     importlib.reload(app.worker)
@@ -29,8 +29,8 @@ def auth_client(tmp_path, monkeypatch):
     monkeypatch.setenv("GSM_AUTH_TOKEN", "sekret")
     import app.config
     import app.db
-    import app.worker
     import app.main
+    import app.worker
     importlib.reload(app.config)
     importlib.reload(app.db)
     importlib.reload(app.worker)

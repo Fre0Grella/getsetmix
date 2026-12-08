@@ -70,7 +70,7 @@ def test_file_is_tagged_before_it_is_placed(env, monkeypatch):
 
 
 def test_a_placed_file_has_its_index_row_at_once(env, monkeypatch):
-    app, tid, music = env
+    app, tid, _ = env
     from app import library
     lib = library.current()
     monkeypatch.setattr(library.Library, "reconcile",
@@ -85,7 +85,7 @@ def test_a_placed_file_has_its_index_row_at_once(env, monkeypatch):
 
 def test_the_track_keeps_its_files_audio_id(env):
     # Issue #71: the Downloads view finds the file in the index by this id.
-    app, tid, music = env
+    app, tid, _ = env
     from app import audiohash, library
     app.worker.worker._process(tid)
 
@@ -96,7 +96,7 @@ def test_the_track_keeps_its_files_audio_id(env):
 
 
 def test_the_audio_id_survives_an_index_failure(env, monkeypatch):
-    app, tid, music = env
+    app, tid, _ = env
     from app import audiohash, library
 
     def broken(self, path, source_url=""):
@@ -125,7 +125,7 @@ async def _run_batch(worker, ids, concurrency=None) -> list[str]:
 
 
 def test_a_failed_download_marks_its_track_error_and_the_batch_goes_on(env, monkeypatch):
-    app, tid, music = env
+    app, tid, _ = env
     db = app.db.db
     db.update_track(tid, status="staged")
     gone = db.create_track("https://example.test/gone", status="staged", title="Gone",
@@ -163,7 +163,7 @@ def test_placing_a_download_never_overwrites_a_file_already_there(env):
 
 
 def test_a_track_without_title_or_artist_is_not_queued(env):
-    app, tid, music = env
+    app, _, _ = env
     db = app.db.db
     nameless = db.create_track("https://example.test/y", status="staged", title="Untitled")
 
@@ -176,7 +176,7 @@ def test_a_track_without_title_or_artist_is_not_queued(env):
 
 
 def test_cancelling_a_batch_puts_its_queued_tracks_back_to_staged(env):
-    app, tid, music = env
+    app, tid, _ = env
     db = app.db.db
     db.update_track(tid, status="staged")
     other = db.create_track("https://example.test/z", status="staged", title="Z", artist="A")

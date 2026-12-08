@@ -49,7 +49,7 @@ def test_rules_endpoint_returns_the_catalogue(client):
     assert case["examples"]
     standard = body["rulesets"][0]
     assert standard["name"] == "Standard cleanup" and standard["builtin"] is True
-    assert [s["rule"] for s in standard["steps"]][0] == "promo.remove"
+    assert standard["steps"][0]["rule"] == "promo.remove"
 
 
 def test_rules_endpoint_serves_the_genre_list_to_the_ui(client):
