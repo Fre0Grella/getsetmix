@@ -251,21 +251,24 @@ func (w *Wizard) uiHandler() http.Handler {
 		_, _ = rw.Write([]byte(notices.Text()))
 	})
 	mux.Handle("/", files)
+	return guard(w.key, "gsm_setup", "Open GetSetMix Setup again: this page belongs to a previous run.", mux)
+}
 
+// guard lets only this run's page through to mux: the key arrives once in
+// the URL and lives on as a cookie; the Host check stops DNS rebinding.
+func guard(key, cookie, stale string, mux http.Handler) http.Handler {
 	return http.HandlerFunc(func(rw http.ResponseWriter, r *http.Request) {
-		// Only this run's page may drive Setup: the key arrives once in the
-		// URL and lives on as a cookie; the Host check stops DNS rebinding.
 		if h, _, _ := net.SplitHostPort(r.Host); h != "127.0.0.1" {
 			http.Error(rw, "forbidden", http.StatusForbidden)
 			return
 		}
-		if k := r.URL.Query().Get("k"); k == w.key {
-			http.SetCookie(rw, &http.Cookie{Name: "gsm_setup", Value: w.key, Path: "/", HttpOnly: true, SameSite: http.SameSiteStrictMode})
-			http.Redirect(rw, r, "/", http.StatusSeeOther)
+		if k := r.URL.Query().Get("k"); k == key {
+			http.SetCookie(rw, &http.Cookie{Name: cookie, Value: key, Path: "/", HttpOnly: true, SameSite: http.SameSiteStrictMode})
+			http.Redirect(rw, r, r.URL.Path, http.StatusSeeOther)
 			return
 		}
-		if c, err := r.Cookie("gsm_setup"); err != nil || c.Value != w.key {
-			http.Error(rw, "Open GetSetMix Setup again: this page belongs to a previous run.", http.StatusForbidden)
+		if c, err := r.Cookie(cookie); err != nil || c.Value != key {
+			http.Error(rw, stale, http.StatusForbidden)
 			return
 		}
 		if r.Method == http.MethodPost && r.Header.Get("Content-Type") != "application/json" {

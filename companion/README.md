@@ -133,8 +133,10 @@ for that commit, as a pre-release when the version has a suffix (`-rc.1`).
 When GetSetMix Setup pairs this computer with a home server, `companion.json`
 gets a `server` entry (address, this computer's token, the folder to fill)
 and a scheduled task (Windows Task Scheduler, or a launchd agent on macOS)
-runs `fetch` every 15 minutes; the launcher runs it too, for up to 20 s,
-before Rekordbox starts. `fetch` asks the server for its tracks
+runs `fetch` every 15 minutes. The launcher runs it too and starts
+Rekordbox only once every new track is in, waiting for a fetch already
+running; a download that takes more than a moment shows a small window
+with **Start Rekordbox now**, which leaves the rest for next time. `fetch` asks the server for its tracks
 (`GET /api/link/files`), downloads the ones this computer hasn't had before
 as `name.part` and renames them when complete, then imports them if
 Rekordbox is closed.

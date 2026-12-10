@@ -244,7 +244,7 @@ func TestAFetchWhileAnotherRunsDoesNothing(t *testing.T) {
 	}
 	defer lock.Unlock()
 	srv := config.Server{URL: "http://127.0.0.1:1", Token: "t", Folder: t.TempDir()}
-	if _, _, err := RunLocked(context.Background(), dir, srv, time.Now); err != ledger.ErrFetchRunning {
+	if _, _, err := RunLocked(context.Background(), dir, srv, time.Now, nil); err != ledger.ErrFetchRunning {
 		t.Fatalf("got %v, want ErrFetchRunning", err)
 	}
 	if _, err := os.Stat(filepath.Join(dir, "fetched.json")); !os.IsNotExist(err) {
