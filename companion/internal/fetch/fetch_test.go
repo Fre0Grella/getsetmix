@@ -3,6 +3,7 @@ package fetch
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -125,5 +126,24 @@ func TestStateRoundTrip(t *testing.T) {
 	s2, _ := ledger.ReadFetched(dir)
 	if !s2.Legacy["a.mp3"].Equal(time.Unix(5, 0)) {
 		t.Fatal(s2)
+	}
+}
+
+// TestRunReportsProgress protects the launcher's progress window: it hears
+// each step of the plan before it starts, so "Track 2 of 3" is true.
+func TestRunReportsProgress(t *testing.T) {
+	fs := &fakeServer{files: map[string]string{
+		"A - One.mp3": "one", "House/B - Two.mp3": "two!", "C - Three.mp3": "three",
+	}}
+	srv := httptest.NewServer(fs.handler(t))
+	defer srv.Close()
+	var got [][2]int
+	c := &Client{Server: config.Server{URL: srv.URL, Token: "tok", Folder: t.TempDir()},
+		Progress: func(done, total int) { got = append(got, [2]int{done, total}) }}
+	if _, err := c.Run(context.Background(), ledger.NewFetched(), time.Now); err != nil {
+		t.Fatal(err)
+	}
+	if want := [][2]int{{0, 3}, {1, 3}, {2, 3}}; fmt.Sprint(got) != fmt.Sprint(want) {
+		t.Fatalf("progress %v, want %v", got, want)
 	}
 }

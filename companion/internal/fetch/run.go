@@ -13,8 +13,9 @@ import (
 // even when the run stopped early (what was fetched is recorded). The
 // launcher, the scheduled task and Setup's dry run all run it. It returns the
 // report and the state as saved, for the caller's own reporting; while
-// another fetch runs it returns ledger.ErrFetchRunning.
-func RunLocked(ctx context.Context, dir string, s config.Server, now func() time.Time) (Report, *ledger.Fetched, error) {
+// another fetch runs it returns ledger.ErrFetchRunning. progress may be nil.
+func RunLocked(ctx context.Context, dir string, s config.Server, now func() time.Time,
+	progress func(done, total int)) (Report, *ledger.Fetched, error) {
 	lock, err := ledger.LockFetch(dir)
 	if err != nil {
 		return Report{}, nil, err
@@ -24,7 +25,7 @@ func RunLocked(ctx context.Context, dir string, s config.Server, now func() time
 	if err != nil {
 		return Report{}, nil, err
 	}
-	rep, err := (&Client{Server: s}).Run(ctx, state, now)
+	rep, err := (&Client{Server: s, Progress: progress}).Run(ctx, state, now)
 	if serr := lock.Save(state); err == nil {
 		err = serr
 	}

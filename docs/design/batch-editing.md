@@ -890,9 +890,10 @@ Three things are specific to doing this in bulk.
 
 **The download cost.** A computer learns of a tag change by downloading the
 file again. One edited track is 10 MB. An edit over 500 tracks is 5 GB to
-every paired computer. The companion fetches for 20 seconds before
-Rekordbox starts and every 15 minutes otherwise, so a large edit arrives
-over several runs; each track is consistent on its own, so a half-arrived
+every paired computer. The companion fetches every 15 minutes, and
+before Rekordbox starts it waits for the whole download unless the DJ
+starts Rekordbox early (#122), so a large edit may arrive over several
+runs; each track is consistent on its own, so a half-arrived
 edit is harmless. The preview says how many tracks and bytes will travel
 (`resend`), so the DJ decides with the number in front of them.
 This is accepted in the first version. The Library design rejects

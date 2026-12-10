@@ -325,7 +325,7 @@ func (w *Wizard) pcStep(ctx context.Context, mode, id string) (string, error) {
 			if err != nil {
 				return "", err
 			}
-			rep, _, err := fetch.RunLocked(ctx, o.Home, *cfg.Server, time.Now)
+			rep, _, err := fetch.RunLocked(ctx, o.Home, *cfg.Server, time.Now, nil)
 			return fmt.Sprintf("%d", len(rep.Downloaded)), err
 		}
 		// Start the first download now, in the background: it may be long,

@@ -66,6 +66,8 @@ type Client struct {
 	// Recycle sends a local file to the recycle bin (recycle.Move when nil;
 	// replaced in tests).
 	Recycle func(path string) error
+	// Progress, when set, hears how many steps of the plan are done.
+	Progress func(done, total int)
 }
 
 func (c *Client) http() *http.Client {
@@ -170,6 +172,9 @@ func (c *Client) Run(ctx context.Context, state *ledger.Fetched, now func() time
 	rep.Offered, rep.Skipped = plan.Offered, plan.Skipped
 	c.tombstones(plan, state, &rep)
 	for i, step := range plan.Steps {
+		if c.Progress != nil {
+			c.Progress(i, len(plan.Steps))
+		}
 		if ctx.Err() != nil {
 			rep.Remaining = len(plan.Steps) - i
 			break

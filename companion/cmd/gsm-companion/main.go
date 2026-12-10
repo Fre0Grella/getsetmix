@@ -278,12 +278,8 @@ func cmdUninstall() error {
 func cmdLaunch(home string, logger *log.Logger) error {
 	cfg, _ := config.Load(home)
 	inst, _ := rekordbox.Locate(cfg.RekordboxDir, cfg.RekordboxExe)
-	if cfg.Server != nil {
-		// Whatever arrived since the last scheduled fetch, within a budget
-		// short enough not to make anyone wait for Rekordbox.
-		if _, err := runFetch(home, cfg, logger, 20*time.Second); err != nil {
-			logger.Printf("launch: fetch: %v", err)
-		}
+	if running, _ := rekordbox.IsRunning(); cfg.Server != nil && !running {
+		launchFetch(home, cfg, logger)
 	}
 	if running, _ := rekordbox.IsRunning(); !running {
 		if im, err := newImporter(home, logger); err != nil {
@@ -306,6 +302,50 @@ func cmdLaunch(home string, logger *log.Logger) error {
 		return errors.New("no Rekordbox found; set rekordbox_exe in companion.json")
 	}
 	return rekordbox.Launch(inst.Exe)
+}
+
+// launchFetch downloads everything new before Rekordbox starts, waiting for
+// a fetch already running (the scheduled one, or Setup's first). A fetch that
+// outlasts a moment shows a window with a button to start Rekordbox now,
+// which stops the download where it is; the rest arrive next time.
+func launchFetch(home string, cfg config.Config, logger *log.Logger) {
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	win := setup.NewProgress()
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		for {
+			_, err := runFetch(ctx, home, cfg, logger, win.Set)
+			if !errors.Is(err, ledger.ErrFetchRunning) {
+				if err != nil {
+					logger.Printf("launch: fetch: %v", err)
+				}
+				return
+			}
+			win.Wait()
+			select {
+			case <-ctx.Done():
+				return
+			case <-time.After(time.Second):
+			}
+		}
+	}()
+	select {
+	case <-done:
+		return
+	case <-time.After(2 * time.Second):
+	}
+	if err := win.Show(ctx); err != nil {
+		logger.Printf("launch: no progress window: %v", err)
+	}
+	select {
+	case <-done:
+	case <-win.Stopped():
+		logger.Printf("launch: Rekordbox started before the download ended")
+		cancel()
+		<-done
+	}
 }
 
 func cmdSync(home string, logger *log.Logger, args []string) error {
@@ -345,7 +385,9 @@ func cmdFetch(home string, logger *log.Logger, args []string) error {
 	if cfg.Server == nil {
 		return errors.New("no server paired: run GetSetMix Setup")
 	}
-	rep, err := runFetch(home, cfg, logger, *budget)
+	ctx, cancel := context.WithTimeout(context.Background(), *budget)
+	defer cancel()
+	rep, err := runFetch(ctx, home, cfg, logger, nil)
 	if err != nil {
 		return err
 	}
@@ -384,16 +426,15 @@ func cmdFetch(home string, logger *log.Logger, args []string) error {
 
 // runFetch is one fetch, guarded so the launcher and the scheduled task
 // never download at the same time.
-func runFetch(home string, cfg config.Config, logger *log.Logger, budget time.Duration) (fetch.Report, error) {
+func runFetch(ctx context.Context, home string, cfg config.Config, logger *log.Logger,
+	progress func(done, total int)) (fetch.Report, error) {
 	// The summary before the run, to log the skipped files only when they
 	// change: a snapshot is enough for that.
 	skippedBefore := ""
 	if before, err := ledger.ReadFetched(home); err == nil {
 		skippedBefore = before.SkippedSummary()
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), budget)
-	defer cancel()
-	rep, state, err := fetch.RunLocked(ctx, home, *cfg.Server, time.Now)
+	rep, state, err := fetch.RunLocked(ctx, home, *cfg.Server, time.Now, progress)
 	if state == nil {
 		return rep, err
 	}
