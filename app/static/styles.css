@@ -357,6 +357,10 @@ button.dup { border: 0; font-family: inherit; line-height: inherit; cursor: poin
 .empty h1 { margin: 0 0 8px; font-size: 1.35rem; font-weight: 700; color: var(--text); letter-spacing: -.015em; }
 .empty p { margin: 0 0 14px; line-height: 1.55; }
 .hint { font-size: .86rem; color: var(--text-3); }
+.landing-choice {
+  height: auto; padding: 14px 16px; white-space: normal;
+  flex-direction: column; align-items: flex-start; gap: 4px; text-align: left;
+}
 .hint--keys { display: none; }
 kbd {
   display: inline-block; min-width: 26px; padding: 2px 7px;

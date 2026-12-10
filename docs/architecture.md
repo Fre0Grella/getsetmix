@@ -267,6 +267,9 @@ changed it, so deleting it on a computer sticks and never reaches the
 server. The Library module extends the listing with changed and deleted
 tracks without giving computers a way to write: a changed track is fetched
 again over the local copy, and its existing Rekordbox row is updated.
+The one exception ([decision 12](#9-decision-log)): a computer sends up the
+tracks GetSetMix downloaded on it (`POST /api/link/upload`), at the same
+path, listed in its outbox; nothing else.
 
 ### 8.3 Track identity
 
@@ -388,6 +391,7 @@ happened and what to do, with the full text of the download engine under it
 | 9 | 2026-11-24 | The code rules in [8.8](#88-code-structure-and-its-checks) are enforced in CI by ratchets: lint findings, type errors and duplication are capped at their count on the day each check was added, test coverage has a floor, and the import rules must hold. A pull request that improves a count lowers its ceiling; none is ever raised. | A health check after a fast month found the code sound but unguarded: no type checking, ruff on its defaults, the same helper written up to five times, and the architecture text behind the code. Rules only written down are forgotten in long sessions; a check in CI is not. | Fixing every finding before adding any check: the count keeps moving while the fixes are made. Zero-tolerance checks from day one: the build is red until all old findings are fixed, so the checks get turned off. Review only: what slipped through is what review missed. |
 | 10 | 2026-11-24 | The companion is layered too: a pure `track` package for the track types, one `ledger` that alone reads and writes `fetched.json` and `state.json` (each under its lock, plus a `sync.lock` so one sync runs at a time), and the SQLCipher package only for `master.db`. An import-rule test in CI keeps it so ([design 4.6.1](design/library.md#461-the-companions-view-of-server-changes-consolidation)). | One concept (removed or changed on the server) spread over five packages with two differently keyed maps, the state files written from places that skipped the lock, and two imports able to run at once over one backup folder. | Tests only, with the layout as is: the next change spreads the concept further. One SQLite state file: a format change on every computer for no gain the ledger does not already give. |
 | 11 | 2026-12-01 | The release and the `:latest` image are built only when CI ends green on `main`, from the newest tested commit. | A flaky test failed on `main` on 2026-11-30 and the release still shipped: both workflows ran on the push, beside CI, and Keel rolls `:latest` onto the home server within minutes. | Required checks on pull requests only: a test can pass on the pull request and fail on `main`, as that one did. Running the tests again inside the release workflow: twice the minutes, and the image workflow would need them too. |
+| 12 | 2026-12-10 | A computer may send the server the tracks GetSetMix downloaded on it, at the same path, and nothing else ([design](design/set-requests.md)). This narrows the one-way rule in [8.2](#82-one-way-delivery). | A request downloaded on the Rekordbox computer during a set should reach the library like any other track, in the one tracks folder. | Keeping them on the computer only: the library misses them. A separate requests folder moved after the set: changes the path in Rekordbox. Sending every new local file: a file copied in by hand is not the library's. |
 
 The log starts on 2026-11-13. Earlier choices are described in
 [section 4](#4-solution-strategy).

@@ -42,7 +42,7 @@ import mutagen
 from mutagen.id3 import ID3
 from mutagen.mp4 import MP4Tags
 
-from . import audiohash, config, matching, rules, tagger, thumbs
+from . import atomic, audiohash, config, matching, rules, tagger, thumbs
 from . import db as dbmod
 from .link import AUDIO_EXTS, served
 from .link import _skip as skipped  # the link's skip rules, shared on purpose
@@ -169,6 +169,12 @@ def check_fields(values: dict, what: str = "changes") -> dict:
             raise LibraryError(400, f"{field} must be text")
         out[field] = value
     return out
+
+
+def _link_file(r) -> dict:
+    """A present row as the link lists it (design 3.5)."""
+    return {"path": r["path"], "size": r["size"], "mtime": r["mtime_ns"] // 1_000_000_000,
+            "id": r["audio_id"], "rev": r["content_rev"]}
 
 
 def _ts(iso: str) -> float:
@@ -963,9 +969,7 @@ class Library:
         for r in rows:
             if r["audio_id"] in files or r["size"] <= 0 or not served(r["path"]):
                 continue
-            files[r["audio_id"]] = {"path": r["path"], "size": r["size"],
-                                    "mtime": r["mtime_ns"] // 1_000_000_000,
-                                    "id": r["audio_id"], "rev": r["content_rev"]}
+            files[r["audio_id"]] = _link_file(r)
         removed: dict[str, dict] = {}
         for r in tombstones:
             if r["audio_id"] in files or not served(r["path"]):
@@ -978,6 +982,33 @@ class Library:
         return {"protocol": 2, "rev": rev,
                 "files": sorted(files.values(), key=lambda f: f["path"]),
                 "removed": list(removed.values())}
+
+    def link_entry(self, aid: str) -> dict | None:
+        """The link listing's entry for an audio id (its oldest present file), or None."""
+        with self.db.transaction() as conn:
+            r = conn.execute(
+                "SELECT path, size, mtime_ns, audio_id, content_rev FROM library_files "
+                "WHERE state = 'present' AND audio_id = ? ORDER BY id LIMIT 1", (aid,)).fetchone()
+        return _link_file(r) if r is not None and served(r["path"]) else None
+
+    def receive(self, src: Path, target: Path) -> dict:
+        """Place a track a paired computer downloaded itself (decision 12) at
+        `target`, index it, and return its link entry. When the library has its
+        audio already, nothing is placed and that file's entry is returned.
+        Raises FileExistsError when `target` is taken: never over another file."""
+        aid = audiohash.audio_id(src)
+        held = self.link_entry(aid)
+        if held is not None:
+            return held
+        target.parent.mkdir(parents=True, exist_ok=True)
+        with atomic.replacing(target) as part:
+            shutil.move(str(src), part)
+            # shortcut: a file landing at target this instant is replaced; the
+            # worker names its files unique_path, so only a hand copy could race.
+            if target.exists():
+                raise FileExistsError(target)
+        self.add_file(target)
+        return self.link_entry(aid) or {}
 
     def file(self, fid: int) -> dict | None:
         """One row, all fields."""

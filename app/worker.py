@@ -10,6 +10,7 @@ later (issue #71). Failed tracks don't halt the batch; they are marked
 from __future__ import annotations
 
 import asyncio
+import json
 import logging
 import shutil
 import threading
@@ -116,6 +117,7 @@ class Worker:
             tagger.tag_file(str(audio), {**track, "file_path": str(audio)})
             final = self._place_in_library(track, audio)
             aid = self._index(track, final)
+            self._send_later(tid, final)
 
             elapsed = time.monotonic() - started
             db.update_track(
@@ -195,6 +197,20 @@ class Worker:
         with atomic.replacing(final) as part:
             shutil.move(str(audio), part)
         return final
+
+    def _send_later(self, tid: str, final: Path) -> None:
+        """Leave the companion a note to send this track to the paired server
+        (docs/design/set-requests.md, 3.3). A failure never fails the download."""
+        if not settings["outbox"]:
+            return
+        try:
+            rel = final.relative_to(Path(settings["library_root"])).as_posix()
+            note = Path(settings["outbox"]) / f"{tid}.json"
+            note.parent.mkdir(parents=True, exist_ok=True)
+            with atomic.replacing(note) as part:
+                part.write_text(json.dumps({"path": rel, "at": now_iso()}), "utf-8")
+        except (OSError, ValueError):
+            log.exception("could not leave %s for the server", final.name)
 
     def _index(self, track: dict, final: Path) -> str:
         """Add the file's index row; returns its audio id ("" if unreadable)."""

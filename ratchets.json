@@ -6,7 +6,7 @@
   "duplication_percent": {
     "python": 0,
     "javascript": 0,
-    "go": 0.25
+    "go": 0.24
   },
   "coverage_percent_floor": 94,
   "staticcheck": 0

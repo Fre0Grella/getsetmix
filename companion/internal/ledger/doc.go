@@ -5,6 +5,8 @@
 //     audio id, and the tombstones it handled;
 //   - state.json (Synced): the local files a sync has handled, and the
 //     tracks it listed in the "removed on server" playlist.
+//   - outbox/ (Outbox): one file per track the GetSetMix app downloaded on
+//     this computer, until fetch has sent it to the server.
 //
 // A read that leads to a write happens under the file's lock (FetchLock,
 // SyncLock), the only way to save either file. A read for a question only

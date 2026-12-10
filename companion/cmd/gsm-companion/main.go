@@ -391,8 +391,9 @@ func cmdFetch(home string, logger *log.Logger, args []string) error {
 	if err != nil {
 		return err
 	}
+	// A track sent up was downloaded here: it may not be in Rekordbox yet.
 	if len(rep.Downloaded) == 0 && len(rep.Updated) == 0 && len(rep.Removed) == 0 &&
-		len(rep.Restored) == 0 {
+		len(rep.Restored) == 0 && len(rep.Sent) == 0 {
 		return nil
 	}
 	im, err := newImporter(home, logger)
@@ -440,6 +441,12 @@ func runFetch(ctx context.Context, home string, cfg config.Config, logger *log.L
 	}
 	if s := state.SkippedSummary(); s != "" && s != skippedBefore {
 		logger.Printf("fetch: skipped %s", s)
+	}
+	for _, p := range rep.Sent {
+		logger.Printf("sent to the server: %s", p)
+	}
+	for _, p := range rep.Refused {
+		logger.Printf("not sent, the server has another track at %s: it stays on this computer only", p)
 	}
 	for _, p := range rep.Downloaded {
 		logger.Printf("fetched %s", p)

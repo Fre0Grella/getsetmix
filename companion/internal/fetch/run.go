@@ -25,7 +25,11 @@ func RunLocked(ctx context.Context, dir string, s config.Server, now func() time
 	if err != nil {
 		return Report{}, nil, err
 	}
-	rep, err := (&Client{Server: s, Progress: progress}).Run(ctx, state, now)
+	out, err := ledger.Outbox(dir)
+	if err != nil {
+		return Report{}, state, err
+	}
+	rep, err := (&Client{Server: s, Progress: progress, Outbox: out}).Run(ctx, state, now)
 	if serr := lock.Save(state); err == nil {
 		err = serr
 	}

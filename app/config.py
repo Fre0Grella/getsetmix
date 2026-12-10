@@ -22,6 +22,11 @@ DEFAULTS = {
     "language": "en",                   # "en" | "it"
     "trash_days": 30,                   # Library trash kept this long; 0 = until emptied by hand
     "edit_history_days": 30,            # batch edits can be undone this long; 0 = for good
+    # Written by Setup when this computer downloads next to a paired server
+    # (docs/design/set-requests.md): the landing view offers server_url, and
+    # each finished download leaves a note in outbox for the companion.
+    "server_url": "",
+    "outbox": "",
 }
 
 ENV_MAP = {

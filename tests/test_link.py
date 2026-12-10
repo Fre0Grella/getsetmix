@@ -431,3 +431,44 @@ def test_the_env_link_token_pairs_a_computer_without_the_tokens_file(tmp_path, m
         assert ok.status_code == 200
         wrong = c.get("/api/link/files", headers={"Authorization": "Bearer other"})
         assert wrong.status_code == 401
+
+
+# ------------------------------------------------------------------ upload
+def upload(client, path, body, headers=AUTH):
+    return client.post("/api/link/upload", params={"path": path}, content=body, headers=headers)
+
+
+def test_a_track_downloaded_on_a_computer_is_stored_and_listed(server, tmp_path):
+    """Decision 12: a paired computer sends a track it downloaded; the server
+    keeps it at the same path and lists it, so the computer is not sent it back."""
+    index_now()
+    r = upload(server, "Live/C - Request.mp3", b"ID3request")
+    assert r.status_code == 200, r.text
+    entry = r.json()
+    assert entry["path"] == "Live/C - Request.mp3" and entry["size"] == 10 and entry["id"]
+    assert (tmp_path / "music" / "Live" / "C - Request.mp3").read_bytes() == b"ID3request"
+    assert entry in files(server)["files"]
+
+
+def test_an_upload_never_replaces_another_file(server, tmp_path):
+    r = upload(server, "House/A - One.mp3", b"ID3other")
+    assert r.status_code == 409
+    assert (tmp_path / "music" / "House" / "A - One.mp3").read_bytes() == b"ID3one"
+
+
+def test_audio_the_library_has_is_not_stored_twice(server, tmp_path):
+    index_now()
+    r = upload(server, "Copy of One.mp3", b"ID3one")
+    assert r.status_code == 200 and r.json()["path"] == "House/A - One.mp3"
+    assert not (tmp_path / "music" / "Copy of One.mp3").exists()
+
+
+@pytest.mark.parametrize("path", ["../secret.mp3", "/etc/x.mp3", "cover.jpg", ".hidden.mp3", ""])
+def test_an_upload_stays_a_track_inside_the_library(server, tmp_path, path):
+    assert upload(server, path, b"ID3x").status_code == 400
+    assert (tmp_path / "secret.mp3").read_bytes() == b"outside"
+
+
+def test_an_upload_needs_a_paired_token(server, tmp_path):
+    assert upload(server, "D.mp3", b"ID3x", headers={}).status_code == 401
+    assert not (tmp_path / "music" / "D.mp3").exists()

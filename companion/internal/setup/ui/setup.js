@@ -74,6 +74,9 @@ const STR = {
     syncedIn: "The synced folder on this computer",
     copyExisting: "Also download the {0} tracks already on the server",
     copyExistingAll: "Also download the tracks already on the server",
+    here: "Also download on this computer",
+    hereD: "Installs GetSetMix here too, for requests during a set: its shortcut asks whether to download on the server or right here, into the same folder.",
+    hereDone: "Open GetSetMix on this computer to choose where each download goes. Tracks downloaded here also go to the server.",
     playlist: "Rekordbox playlist",
     playlistHint: "New tracks are added to this playlist.",
     pickPrompt: "Choose the folder for your tracks",
@@ -219,6 +222,9 @@ const STR = {
     syncedIn: "La cartella sincronizzata su questo computer",
     copyExisting: "Scarica anche le {0} tracce già sul server",
     copyExistingAll: "Scarica anche le tracce già sul server",
+    here: "Scarica anche su questo computer",
+    hereD: "Installa GetSetMix anche qui, per le richieste durante un set: il suo collegamento chiede se scaricare sul server o qui, nella stessa cartella.",
+    hereDone: "Apri GetSetMix su questo computer per scegliere dove scaricare. Le tracce scaricate qui arrivano anche sul server.",
     playlist: "Playlist di Rekordbox",
     playlistHint: "Le nuove tracce si aggiungono a questa playlist.",
     pickPrompt: "Scegli la cartella per le tue tracce",
@@ -329,7 +335,7 @@ let screen = "welcome";
 let mode = null;       // "local" | "server"
 const choice = {
   server: { adopt: false, target: "", musicDir: "", autoUpdate: true, tailscale: true, installDocker: false },
-  pc: { folder: "", delivery: "download", playlist: "GetSetMix", copyExisting: true, syncedFolder: "" },
+  pc: { folder: "", delivery: "download", playlist: "GetSetMix", copyExisting: true, syncedFolder: "", here: false },
   addr: 0,
 };
 let seeded = false;    // server choices filled from the facts once
@@ -677,6 +683,8 @@ screens.computer = {
       ${synced ? folderField("folder", T("syncedIn"), p.syncedFolder) : folderField("folder", T("saveIn"), p.folder)}
       ${!synced && existing ? `<label class="check"><input type="checkbox" id="copyExisting" ${p.copyExisting ? "checked" : ""}/>
         <span>${esc(T("copyExistingAll"))}</span></label>` : ""}
+      ${!synced && S.pc.localSupported ? `<label class="check"><input type="checkbox" id="here" ${p.here ? "checked" : ""}/>
+        <span><strong>${esc(T("here"))}</strong><br />${esc(T("hereD"))}</span></label>` : ""}
       <div class="field"><label for="playlist">${esc(T("playlist"))}</label>
         <input class="input w-280" id="playlist" value="${esc(p.playlist)}" />
         <div class="hint">${esc(T("playlistHint"))}</div></div>`;
@@ -693,6 +701,7 @@ screens.computer = {
     $("#playlist").oninput = (e) => { p.playlist = e.target.value; };
     const ce = $("#copyExisting");
     if (ce) ce.onchange = () => { p.copyExisting = ce.checked; };
+    wireToggle("here", (on) => { p.here = on; });
     $("#back").onclick = () => go("server");
     $("#go").onclick = install;
   },
@@ -713,7 +722,8 @@ async function install() {
     await api("/api/server/install", {
       adopt: c.adopt, target: c.target, installDocker: c.installDocker, musicDir: c.musicDir,
       autoUpdate: c.autoUpdate, tailscale: c.tailscale, language: lang,
-      pc: { folder, delivery: p.delivery, playlist: p.playlist, copyExisting: !!p.copyExisting },
+      pc: { folder, delivery: p.delivery, playlist: p.playlist, copyExisting: !!p.copyExisting,
+        here: p.delivery === "download" && !!p.here },
     });
     S = await api("/api/state");
     go("install");
@@ -816,6 +826,7 @@ screens.done = {
     const pcLines = [];
     pcLines.push(rb ? T("rbLauncher") : esc(T("rbNone")));
     pcLines.push(esc(T(choice.pc.delivery === "synced" ? "rbSynced" : "rbScheduled", folder)));
+    if (choice.pc.here && choice.pc.delivery === "download") pcLines.push(esc(T("hereDone")));
     return `
       <h1>${esc(T("doneTitle"))}</h1>
       <div class="hero-url mt-24"><div><div class="label">${esc(T("yourGsm"))}</div>

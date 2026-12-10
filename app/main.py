@@ -9,6 +9,7 @@ import logging
 import mimetypes
 import os
 import secrets
+import shutil
 import string
 import sys
 import urllib.parse
@@ -16,6 +17,7 @@ from collections.abc import Coroutine
 from pathlib import Path
 from typing import Any
 
+import anyio
 from fastapi import FastAPI, HTTPException, Request, UploadFile
 from fastapi.responses import FileResponse, JSONResponse, PlainTextResponse, Response
 from fastapi.staticfiles import StaticFiles
@@ -559,6 +561,33 @@ async def link_file(path: str):
     if found is None:
         raise HTTPException(404, "no such track")
     return FileResponse(found, media_type="application/octet-stream")
+
+
+@app.post("/api/link/upload")
+async def link_upload(path: str, request: Request):
+    """A track a paired computer downloaded itself (decision 12), stored at the
+    same path, never over another file; answers with its link entry."""
+    found = link.target(Path(settings["library_root"]), path)
+    if found is None:
+        raise HTTPException(400, "not a track path inside the library")
+    if found.exists():
+        raise HTTPException(409, "the library has another file at this path")
+    tmp = DATA_DIR / "tmp" / f"upload-{secrets.token_hex(8)}"
+    tmp.mkdir(parents=True)
+    try:
+        src, size = tmp / found.name, 0
+        async with await anyio.open_file(src, "wb") as fh:
+            async for chunk in request.stream():
+                size += len(chunk)
+                if size > link.UPLOAD_MAX:
+                    raise HTTPException(413, "too big for a track")
+                await fh.write(chunk)
+        try:
+            return await asyncio.to_thread(library.current().receive, src, found)
+        except FileExistsError:
+            raise HTTPException(409, "the library has another file at this path") from None
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
 
 
 @app.get("/metrics", response_class=PlainTextResponse)
