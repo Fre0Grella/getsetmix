@@ -1,6 +1,29 @@
 # CHANGELOG
 
 
+## v1.30.0 (2026-12-10)
+
+### Features
+
+- Download on this computer next to a server
+  ([`3280b37`](https://github.com/Fre0Grella/getsetmix/commit/3280b3789121fce409c67a60ddc153226a14ba4b))
+
+With a home server paired, Setup can also install GetSetMix on the Rekordbox computer ("Also
+  download on this computer"). Its shortcut opens a landing view: download on the server, or right
+  here for a request during a set. Every track stays in the one tracks folder.
+
+A download here leaves one note in the companion's outbox. The next fetch sends the track to the
+  server at the same path (new POST /api/link/upload, decision 12) and records it as fetched, so it
+  is never downloaded back and nothing moves: the Rekordbox row and its cues stay. If the server has
+  another track at that path, the local one stays here only and fetch never writes over it.
+
+Design: docs/design/set-requests.md.
+
+Closes #121
+
+Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
+
+
 ## v1.29.1 (2026-12-10)
 
 ### Bug Fixes
