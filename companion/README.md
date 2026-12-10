@@ -141,7 +141,8 @@ with **Start Rekordbox now**, which leaves the rest for next time. `fetch` asks 
 as `name.part` and renames them when complete, then imports them if
 Rekordbox is closed.
 
-It only ever reads from the server. A track fetched once is never fetched
+It only reads from the server, except for tracks downloaded on this
+computer (below). A track fetched once is never fetched
 again (`fetched.json`), so deleting it here sticks, and nothing done on this
 computer changes the server's copy. A server that speaks link protocol 2
 names each track by its audio, so a track renamed on the server is not fetched twice;
@@ -157,6 +158,19 @@ the file's size and identity. Cues, the beat grid, ratings, play counts and
 playlists stay as they are, and a field you changed in Rekordbox that the
 server did not touch keeps your value. A track you deleted here is still not
 fetched again, and a track you removed from Rekordbox is not imported again.
+
+### Downloading on this computer too
+
+With **Also download on this computer** ticked in Setup, GetSetMix is
+installed here as well, and its shortcut asks where to download: on the
+server, or right here for a request during a set. A track downloaded here
+lands in the same tracks folder at once; drag it into Rekordbox. GetSetMix
+leaves a note in `outbox/`, and the next `fetch` sends the track to the
+server under the same name and records it as fetched, so it is never
+downloaded back and nothing is moved. When you open Rekordbox through the
+launcher, a track you already dragged in is left as it is, cues included;
+one you did not is imported. If the server already has another track under
+that name, yours stays on this computer only and is never written over.
 
 Files Rekordbox cannot import (Ogg, Opus) are not downloaded. The server
 keeps them, and `gsm-companion status` says how many were skipped and why.

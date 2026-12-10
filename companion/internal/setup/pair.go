@@ -172,6 +172,10 @@ func (w *Wizard) handleServerInstall(rw http.ResponseWriter, r *http.Request) {
 		fail(rw, 400, err.Error())
 		return
 	}
+	if c.PC.Here && !w.pc.LocalSupported {
+		fail(rw, 400, "GetSetMix has no app for this computer yet")
+		return
+	}
 	if err := c.PC.check(); err != nil {
 		fail(rw, 400, err.Error())
 		return

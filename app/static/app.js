@@ -742,11 +742,25 @@ if ("serviceWorker" in navigator) {
   navigator.serviceWorker.register("/sw.js").catch(() => { /* PWA install optional */ });
 }
 
+// With a paired server, ask where this window downloads; "here" holds until
+// the window closes (docs/design/set-requests.md, 3.2).
+function showLanding(serverUrl) {
+  const landing = $("#landing");
+  landing.classList.remove("hidden");
+  $("#landingServer").onclick = () => { location.href = serverUrl; };
+  $("#landingHere").onclick = () => {
+    sessionStorage.setItem("gsmHere", "1");
+    landing.classList.add("hidden");
+  };
+  $("#landingServer").focus();
+}
+
 (async function init() {
   try {
     const s = await api("/api/settings");
     applyLang(s.language);
     $("#batchConcurrency").options[0].text = `×${s.concurrency}`;
+    if (s.server_url && !sessionStorage.getItem("gsmHere")) showLanding(s.server_url);
   } catch { applyLang("en"); }
   await loadGenres();
   poll();

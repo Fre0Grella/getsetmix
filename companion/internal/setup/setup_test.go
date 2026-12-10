@@ -3,6 +3,7 @@ package setup
 import (
 	"bytes"
 	"encoding/json"
+	"fmt"
 	"io"
 	"log"
 	"net/http"
@@ -243,7 +244,7 @@ func TestCancelTellsTheServer(t *testing.T) {
 func TestPCChoiceCheck(t *testing.T) {
 	abs, _ := filepath.Abs("music")
 	for _, c := range []pcChoice{{Folder: ""}, {Folder: "relative"}, {Folder: abs, Delivery: "carrier pigeon"},
-		{Folder: abs, Playlist: "a/b"}} {
+		{Folder: abs, Playlist: "a/b"}, {Folder: abs, Delivery: "synced", Here: true}} {
 		if c.check() == nil {
 			t.Errorf("%+v accepted", c)
 		}
@@ -251,6 +252,43 @@ func TestPCChoiceCheck(t *testing.T) {
 	c := pcChoice{Folder: abs}
 	if err := c.check(); err != nil || c.Delivery != "download" || c.Playlist != "GetSetMix" {
 		t.Fatalf("%+v %v", c, err)
+	}
+}
+
+// TestDownloadHereInstallsTheAppToo protects issue 121: with a server and
+// "also download on this computer", Setup installs the app and its shortcut
+// as well, and points the app at the server and the companion's outbox.
+func TestDownloadHereInstallsTheAppToo(t *testing.T) {
+	ids := func(c pcChoice) (out []string) {
+		for _, s := range pcSteps("server", c) {
+			out = append(out, s.ID)
+		}
+		return out
+	}
+	if got := fmt.Sprint(ids(pcChoice{Delivery: "download"})); got != "[companion settings rekordbox first]" {
+		t.Fatalf("without the option: %s", got)
+	}
+	if got := fmt.Sprint(ids(pcChoice{Delivery: "download", Here: true})); got != "[companion app ffmpeg deno settings shortcuts first]" {
+		t.Fatalf("with the option: %s", got)
+	}
+
+	dir := t.TempDir()
+	os.WriteFile(filepath.Join(dir, "config.json"), []byte(`{"server_url": "https://old", "outbox": "/old"}`), 0o644)
+	if err := writeAppSettings(dir, "/music", "https://gsm.example", "/home/outbox"); err != nil {
+		t.Fatal(err)
+	}
+	var got map[string]any
+	data, _ := os.ReadFile(filepath.Join(dir, "config.json"))
+	json.Unmarshal(data, &got)
+	if got["server_url"] != "https://gsm.example" || got["outbox"] != "/home/outbox" {
+		t.Fatalf("%v", got)
+	}
+	// "Just this computer" afterwards: no landing view, no outbox.
+	writeAppSettings(dir, "/music", "", "")
+	data, _ = os.ReadFile(filepath.Join(dir, "config.json"))
+	json.Unmarshal(data, &got)
+	if got["server_url"] != "" || got["outbox"] != "" {
+		t.Fatalf("local mode kept the server: %v", got)
 	}
 }
 
@@ -268,7 +306,7 @@ func TestRandomCode(t *testing.T) {
 func TestWriteAppSettingsKeepsOthers(t *testing.T) {
 	dir := t.TempDir()
 	os.WriteFile(filepath.Join(dir, "config.json"), []byte(`{"language": "it", "library_root": "/old"}`), 0o644)
-	if err := writeAppSettings(dir, `C:\Music\GSM`); err != nil {
+	if err := writeAppSettings(dir, `C:\Music\GSM`, "", ""); err != nil {
 		t.Fatal(err)
 	}
 	var got map[string]any

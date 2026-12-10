@@ -202,3 +202,21 @@ def test_tagging_failure_leaves_nothing_in_the_library(env, monkeypatch):
     assert track["status"] == "error"
     assert "tagging broke" in track["error"]
     assert not music.exists() or list(music.iterdir()) == []
+
+
+def test_a_download_here_leaves_a_note_for_the_server(env, monkeypatch, tmp_path):
+    """docs/design/set-requests.md, 3.3: with an outbox set, each finished
+    download leaves one note the companion sends up; without one, none."""
+    app, tid, _ = env
+    app.worker.worker._process(tid)
+    assert not (tmp_path / "outbox").exists()
+
+    outbox = tmp_path / "outbox"
+    monkeypatch.setitem(app.config.settings.data, "outbox", str(outbox))
+    tid2 = app.db.db.create_track("https://example.test/y", status="queued",
+                                  title="Second", artist="Some Artist")
+    app.worker.worker._process(tid2)
+    import json
+    notes = [json.loads(p.read_text("utf-8")) for p in outbox.iterdir()]
+    assert [n["path"] for n in notes] == ["Some Artist - Second.mp3"]
+    assert notes[0]["at"].endswith("+00:00")

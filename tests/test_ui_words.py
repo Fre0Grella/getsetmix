@@ -25,6 +25,9 @@ INTERNAL = [
     r"^steps must be a non-empty list$", r"^the edit must be an object$",
     r"^at most . changes in one edit$",
     r"^notices not found in this build$", r"^license not found in this build$",
+    # /api/link/upload answers the companion, which logs them; no page shows them
+    r"^not a track path inside the library$", r"^the library has another file at this path$",
+    r"^too big for a track$",
     r'^send \{"url": "https://\.\.\."\} or upload an image$',
 ]
 

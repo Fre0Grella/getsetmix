@@ -54,6 +54,10 @@ type Report struct {
 	Removed  []string
 	Restored []string
 	Recycled []string
+	// The outbox (send.go), by local path: tracks sent to the server, and
+	// ones it refused because another track has that path.
+	Sent    []string
+	Refused []string
 }
 
 // ErrUnauthorized means the server no longer knows this computer.
@@ -68,6 +72,9 @@ type Client struct {
 	Recycle func(path string) error
 	// Progress, when set, hears how many steps of the plan are done.
 	Progress func(done, total int)
+	// Outbox is what this computer downloaded itself, for the server
+	// (send.go); fetch never writes over those paths.
+	Outbox []*ledger.Sent
 }
 
 func (c *Client) http() *http.Client {
@@ -86,6 +93,11 @@ func (c *Client) get(ctx context.Context, endpoint string, q url.Values) (*http.
 	if err != nil {
 		return nil, err
 	}
+	return c.request(req)
+}
+
+// request sends req with this computer's token and returns a 200 answer.
+func (c *Client) request(req *http.Request) (*http.Response, error) {
 	req.Header.Set("Authorization", "Bearer "+c.Server.Token)
 	resp, err := c.http().Do(req)
 	if err != nil {
@@ -95,10 +107,13 @@ func (c *Client) get(ctx context.Context, endpoint string, q url.Values) (*http.
 	case resp.StatusCode == http.StatusUnauthorized:
 		resp.Body.Close()
 		return nil, ErrUnauthorized
+	case resp.StatusCode == http.StatusConflict:
+		resp.Body.Close()
+		return nil, errTaken
 	case resp.StatusCode != http.StatusOK:
 		body, _ := io.ReadAll(io.LimitReader(resp.Body, 512))
 		resp.Body.Close()
-		return nil, fmt.Errorf("%s: HTTP %d %s", endpoint, resp.StatusCode, strings.TrimSpace(string(body)))
+		return nil, fmt.Errorf("%s: HTTP %d %s", req.URL.Path, resp.StatusCode, strings.TrimSpace(string(body)))
 	}
 	return resp, nil
 }
@@ -164,6 +179,9 @@ func (c *Client) download(ctx context.Context, f track.File, dest string, checkI
 // saves it.
 func (c *Client) Run(ctx context.Context, state *ledger.Fetched, now func() time.Time) (Report, error) {
 	rep := Report{Failed: map[string]string{}}
+	if err := c.send(ctx, state, now, &rep); err != nil {
+		return rep, err
+	}
 	listing, err := c.List(ctx)
 	if err != nil {
 		return rep, err
@@ -228,6 +246,9 @@ func (c *Client) do(ctx context.Context, step ledger.Step, state *ledger.Fetched
 		state.Refreshed(f, now(), was)
 		rep.Updated = append(rep.Updated, dest)
 	default:
+		if ledger.Held(c.Outbox)[track.PathKey(f.Path)] {
+			return nil // a track downloaded here has this path: never written over
+		}
 		if !track.HasSize(dest, f.Size) {
 			if err := c.download(ctx, f, dest, false); err != nil {
 				return err

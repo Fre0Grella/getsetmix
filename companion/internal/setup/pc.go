@@ -19,6 +19,7 @@ import (
 	"github.com/Fre0Grella/getsetmix/companion/internal/fetch"
 	"github.com/Fre0Grella/getsetmix/companion/internal/importer"
 	"github.com/Fre0Grella/getsetmix/companion/internal/install"
+	"github.com/Fre0Grella/getsetmix/companion/internal/ledger"
 	"github.com/Fre0Grella/getsetmix/companion/internal/library"
 	"github.com/Fre0Grella/getsetmix/companion/internal/rekordbox"
 )
@@ -111,6 +112,9 @@ type pcChoice struct {
 	Delivery     string `json:"delivery"` // download | synced (server mode)
 	Playlist     string `json:"playlist"`
 	CopyExisting bool   `json:"copyExisting"`
+	// Here: with a server, also download on this computer
+	// (docs/design/set-requests.md, 3.1).
+	Here bool `json:"here"`
 }
 
 var playlistSafe = regexp.MustCompile(`^[^\x00-\x1f/\\]{1,64}$`)
@@ -126,6 +130,10 @@ func (c *pcChoice) check() error {
 	if c.Delivery != "download" && c.Delivery != "synced" {
 		return fmt.Errorf("unknown delivery %q", c.Delivery)
 	}
+	if c.Here && c.Delivery != "download" {
+		// The companion sends this computer's downloads up while it fetches.
+		return errors.New("downloading on this computer needs downloads from the server")
+	}
 	if c.Playlist == "" {
 		c.Playlist = config.DefaultPlaylist
 	}
@@ -139,6 +147,8 @@ func pcSteps(mode string, c pcChoice) []Step {
 	var ids []string
 	if mode == "local" {
 		ids = []string{"app", "ffmpeg", "deno", "settings", "shortcuts"}
+	} else if c.Here {
+		ids = []string{"companion", "app", "ffmpeg", "deno", "settings", "shortcuts", "first"}
 	} else {
 		ids = []string{"companion", "settings", "rekordbox"}
 		if c.Delivery == "download" {
@@ -268,8 +278,12 @@ func (w *Wizard) pcStep(ctx context.Context, mode, id string) (string, error) {
 		if mode == "server" && c.Delivery == "download" {
 			cfg.Server = &config.Server{URL: srvURL, Token: token, Folder: c.Folder}
 		}
-		if mode == "local" {
-			if err := writeAppSettings(appDataDir(o), c.Folder); err != nil {
+		if mode == "local" || c.Here {
+			srv, outbox := "", ""
+			if c.Here {
+				srv, outbox = srvURL, filepath.Join(o.Home, ledger.OutboxDir)
+			}
+			if err := writeAppSettings(appDataDir(o), c.Folder, srv, outbox); err != nil {
 				return "", err
 			}
 		}
@@ -416,15 +430,18 @@ func (w *Wizard) fetchApp(ctx context.Context, dir string) error {
 
 var semver = regexp.MustCompile(`^\d+\.\d+\.\d+$`)
 
-// writeAppSettings points the local app's library at folder, keeping any
-// other settings it has.
-func writeAppSettings(dir, folder string) error {
+// writeAppSettings points the local app's library at folder and, with a
+// server, at that server and the companion's outbox ("" for none), keeping
+// any other settings it has.
+func writeAppSettings(dir, folder, serverURL, outbox string) error {
 	path := filepath.Join(dir, "config.json")
 	settings := map[string]any{}
 	if data, err := os.ReadFile(path); err == nil {
 		_ = json.Unmarshal(data, &settings)
 	}
 	settings["library_root"] = folder
+	settings["server_url"] = serverURL
+	settings["outbox"] = outbox
 	data, err := json.MarshalIndent(settings, "", "  ")
 	if err != nil {
 		return err

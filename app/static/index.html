@@ -52,6 +52,23 @@
 
   <div id="engineBanner" class="engine-banner notice notice--danger hidden" role="status"></div>
 
+  <!-- With a paired server, where this window downloads (docs/design/set-requests.md, 3.2). -->
+  <div id="landing" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="landingTitle">
+    <div class="modal-card">
+      <div class="modal-head"><h2 id="landingTitle" data-i18n="whereTitle">Where to download?</h2></div>
+      <div class="modal-body landing-choices">
+        <button type="button" id="landingServer" class="btn btn-quiet landing-choice">
+          <strong data-i18n="whereServer">On the server</strong>
+          <span class="hint" data-i18n="whereServerHint"></span>
+        </button>
+        <button type="button" id="landingHere" class="btn btn-quiet landing-choice">
+          <strong data-i18n="whereHere">On this computer</strong>
+          <span class="hint" data-i18n="whereHereHint"></span>
+        </button>
+      </div>
+    </div>
+  </div>
+
   <main class="list-wrap">
     <p class="summary">
       <span class="health-dot" id="healthDot" title="healthy"></span>
