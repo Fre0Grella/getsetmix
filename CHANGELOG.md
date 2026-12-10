@@ -1,6 +1,58 @@
 # CHANGELOG
 
 
+## v1.29.1 (2026-12-10)
+
+### Bug Fixes
+
+- **companion**: Wait for every download on launch
+  ([`a90bd57`](https://github.com/Fre0Grella/getsetmix/commit/a90bd579c766f4210badb557cd49bf5b7d38d13d))
+
+The launcher fetched for 20 seconds and skipped the fetch outright when another one (the scheduled
+  task, or Setup's first download) held fetch.lock, so most new tracks missed the session and waited
+  until Rekordbox was next opened.
+
+Now it waits for a running fetch, downloads everything new, then starts Rekordbox. A fetch that
+  lasts more than 2 seconds opens a small window with the progress and a "Start Rekordbox now"
+  button that stops the download where it is. With Rekordbox already open it skips the fetch.
+
+Closes #122
+
+Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
+
+### Chores
+
+- Clear the last ruff findings
+  ([`54cad0a`](https://github.com/Fre0Grella/getsetmix/commit/54cad0ad21e4b6279b9ee3c00cf73fb3d5874ca0))
+
+Fix the 24 findings the ruff ratchet still allowed and lower its ceiling to 0.
+
+- app: f-strings for the metric labels and filename tokens, contextlib.suppress, TimeoutError, None
+  last in the cover unions. - run_local: a plain comment for the late import, in place of a noqa for
+  a rule ruff does not know. - testdata: build() split into one function per format (complexity 19,
+  limit 12). Regenerating gives byte-identical fixtures. - tests: unused unpacked names,
+  zip(strict=True), plain indexing.
+
+Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
+
+### Continuous Integration
+
+- Ship only after ci passes on main
+  ([`b5bacb8`](https://github.com/Fre0Grella/getsetmix/commit/b5bacb8586cf00407f9de9fe52d96e8f9d26aa99))
+
+Release and Publish image ran on the push to main, beside CI, so the flaky test of 2026-11-30 failed
+  on main and 1.28.0 shipped anyway. Both now run on CI's workflow_run, only when it ends green for
+  a push to main, and only for the newest tested commit (scripts/newest-tested.sh): a later commit's
+  own run ships it all.
+
+Publish image builds the commit CI tested, not main's tip, and tags it by hand. Keel and Watchtower
+  follow :latest, so it needed the gate as much as the release. Architecture decision 11.
+
+Claude-Session: https://claude.ai/code/session_01P6dL1ubJcR7rkeStcK3oqS
+
+Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
+
+
 ## v1.29.0 (2026-11-30)
 
 ### Features
