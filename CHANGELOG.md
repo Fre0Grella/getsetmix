@@ -1,6 +1,32 @@
 # CHANGELOG
 
 
+## v1.30.1 (2026-12-20)
+
+### Bug Fixes
+
+- Stop losing tracks, files and settings ([#125](https://github.com/Fre0Grella/getsetmix/pull/125),
+  [`72eee32`](https://github.com/Fre0Grella/getsetmix/commit/72eee32e1266137d94085855c6f0e8fab791d1b6))
+
+Found by a whole-repo audit.
+
+App: - place one download at a time, so two with the same name both survive - save the undo window
+  for batch edits - refuse a library folder that cannot be created, and start without it - write
+  config.json through a rename, and log a broken one - mark links still being read at a restart as
+  failed, not fetching - let a real mass delete pass the guard, from the Library banner - remove old
+  covers and temporary files at startup - list only the newest 200 finished downloads
+
+Companion: - keep waiting tracks and hand-set options when Setup runs again - recycle a different
+  local file before a download takes its place - free the lock of a dead fetch after 5 minutes, not
+  2 hours
+
+Docs: lowercase image names, which Docker and Kubernetes require.
+
+Claude-Session: https://claude.ai/code/session_01P6dL1td12qj9ZvDgcjXS7e
+
+Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
+
+
 ## v1.30.0 (2026-12-10)
 
 ### Features
