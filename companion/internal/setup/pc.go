@@ -439,17 +439,24 @@ func (w *Wizard) fetchApp(ctx context.Context, dir string) error {
 		}
 	}
 	if !strings.Contains(src, "://") {
-		if err := os.MkdirAll(dir, 0o755); err != nil {
-			return err
-		}
-		in, err := os.Open(src)
-		if err != nil {
-			return err
-		}
-		defer in.Close()
-		return installFrom(in, dir, appFile())
+		return installApp(src, dir)
 	}
-	return fetchAsset(ctx, asset{URL: src}, dir, appFile(), w.progress("app"))
+	if err := os.MkdirAll(filepath.Dir(dir), 0o755); err != nil {
+		return err
+	}
+	tmp, err := os.CreateTemp(filepath.Dir(dir), ".app-*.zip")
+	if err != nil {
+		return err
+	}
+	defer os.Remove(tmp.Name())
+	_, err = download(ctx, src, tmp, w.progress("app"))
+	if cerr := tmp.Close(); err == nil {
+		err = cerr
+	}
+	if err != nil {
+		return err
+	}
+	return installApp(tmp.Name(), dir)
 }
 
 var semver = regexp.MustCompile(`^\d+\.\d+\.\d+$`)

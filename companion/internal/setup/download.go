@@ -5,8 +5,10 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"net/http"
 	"os"
 	"path"
@@ -62,8 +64,117 @@ var tools = map[string]map[string][]asset{
 
 // appAsset is the GetSetMix release file for this platform, "" if none.
 var appAssets = map[string]string{
-	"windows/amd64": "getsetmix-windows-x64.exe",
-	"darwin/arm64":  "getsetmix-macos-arm64",
+	"windows/amd64": "getsetmix-windows-x64.zip",
+	"darwin/arm64":  "getsetmix-macos-arm64.zip",
+}
+
+// installApp installs the app zip (one top folder) as the folder dir: it
+// extracts into dir+".new", carries over dir/bin, then swaps. Any failure
+// leaves the old dir as it was. The zip is untrusted: entries and symlinks
+// must stay inside the folder.
+// shortcut: checks links one by one, not a chain through a linked folder,
+// and sets no size limit; upgrade if the zip ever comes from elsewhere.
+func installApp(zipPath, dir string) (err error) {
+	zr, err := zip.OpenReader(zipPath)
+	if err != nil {
+		return err
+	}
+	defer zr.Close()
+	fresh, old := dir+".new", dir+".old"
+	if err := os.RemoveAll(fresh); err != nil {
+		return err
+	}
+	defer func() {
+		if err != nil {
+			os.RemoveAll(fresh)
+		}
+	}()
+	if err := os.MkdirAll(fresh, 0o755); err != nil {
+		return err
+	}
+	for _, f := range zr.File {
+		if err := extractEntry(f, fresh); err != nil {
+			return fmt.Errorf("%s: %w", f.Name, err)
+		}
+	}
+	if err := os.RemoveAll(old); err != nil {
+		return err
+	}
+	hadOld := true
+	if err := os.Rename(dir, old); err != nil {
+		if !os.IsNotExist(err) {
+			return fmt.Errorf("can't replace the old app, close GetSetMix and try again: %w", err)
+		}
+		hadOld = false
+	}
+	if hadOld {
+		err = os.RemoveAll(filepath.Join(fresh, "bin"))
+		if _, serr := os.Stat(filepath.Join(old, "bin")); err == nil && serr == nil {
+			err = os.Rename(filepath.Join(old, "bin"), filepath.Join(fresh, "bin"))
+		}
+	}
+	if err == nil {
+		err = os.Rename(fresh, dir)
+	}
+	if err != nil {
+		if hadOld {
+			if _, serr := os.Stat(filepath.Join(fresh, "bin")); serr == nil {
+				_ = os.Rename(filepath.Join(fresh, "bin"), filepath.Join(old, "bin"))
+			}
+			_ = os.Rename(old, dir)
+		}
+		return err
+	}
+	os.RemoveAll(old)
+	return nil
+}
+
+// extractEntry writes one zip entry under root, dropping its top folder.
+func extractEntry(f *zip.File, root string) error {
+	name := strings.TrimSuffix(f.Name, "/")
+	if !fs.ValidPath(name) || !filepath.IsLocal(filepath.FromSlash(name)) {
+		return errors.New("path leaves the folder")
+	}
+	_, rel, found := strings.Cut(name, "/")
+	if !found {
+		if f.FileInfo().IsDir() {
+			return nil
+		}
+		return errors.New("file outside the top folder")
+	}
+	dst := filepath.Join(root, filepath.FromSlash(rel))
+	mode := f.Mode()
+	if mode.IsDir() {
+		return os.MkdirAll(dst, 0o755)
+	}
+	if err := os.MkdirAll(filepath.Dir(dst), 0o755); err != nil {
+		return err
+	}
+	rc, err := f.Open()
+	if err != nil {
+		return err
+	}
+	defer rc.Close()
+	if mode&os.ModeSymlink != 0 {
+		target, err := io.ReadAll(io.LimitReader(rc, 4096))
+		if err != nil {
+			return err
+		}
+		t := string(target)
+		if strings.HasPrefix(t, "/") || strings.HasPrefix(t, `\`) || !filepath.IsLocal(filepath.FromSlash(path.Join(path.Dir(rel), t))) {
+			return errors.New("symlink leaves the folder")
+		}
+		return os.Symlink(t, dst)
+	}
+	out, err := os.OpenFile(dst, os.O_CREATE|os.O_EXCL|os.O_WRONLY, mode.Perm()|0o600)
+	if err != nil {
+		return err
+	}
+	_, err = io.Copy(out, rc)
+	if cerr := out.Close(); err == nil {
+		err = cerr
+	}
+	return err
 }
 
 // fetchAsset downloads a into dir (verifying its checksum), calling progress

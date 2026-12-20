@@ -27,6 +27,16 @@ def default_data_dir() -> str:
     return os.path.join(os.path.dirname(__file__), "data")
 
 
+def log_to_file(data_dir: str) -> None:
+    """A build without a console has no stdout: write the log to
+    getsetmix.log in the data folder instead, trimmed past 1 MB."""
+    os.makedirs(data_dir, exist_ok=True)
+    path = os.path.join(data_dir, "getsetmix.log")
+    if os.path.exists(path) and os.path.getsize(path) > 1 << 20:
+        os.replace(path, path + ".1")
+    sys.stdout = sys.stderr = open(path, "a", encoding="utf-8", buffering=1)  # noqa: SIM115
+
+
 def add_bundled_tools() -> None:
     """Setup installs ffmpeg and Deno into `bin` next to the packaged app."""
     if getattr(sys, "frozen", False):
@@ -92,9 +102,15 @@ def main() -> None:
     parser.add_argument("--no-browser", action="store_true")
     parser.add_argument("--window", action="store_true",
                         help="open in an app window and stop when it closes")
+    parser.add_argument("--stop-with-parent", action="store_true",
+                        help="stop when the parent process closes its stdin pipe")
     args = parser.parse_args()
+    if args.stop_with_parent and sys.stdin is None:
+        sys.exit("--stop-with-parent needs a stdin pipe from the parent process")
 
     os.environ.setdefault("GSM_DATA_DIR", default_data_dir())
+    if sys.stdout is None:
+        log_to_file(os.environ["GSM_DATA_DIR"])
     add_bundled_tools()
     url = f"http://{args.host}:{args.port}"
     profile = os.path.join(os.environ["GSM_DATA_DIR"], "window")
@@ -122,6 +138,12 @@ def main() -> None:
         elif not args.no_browser:
             webbrowser.open(url)
 
+    def stop_at_eof() -> None:
+        sys.stdin.read()  # returns when the parent closes the pipe
+        server.should_exit = True
+
+    if args.stop_with_parent:
+        threading.Thread(target=stop_at_eof, daemon=True).start()
     threading.Thread(target=show, daemon=True).start()
     server.run()
 
