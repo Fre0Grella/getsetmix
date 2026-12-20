@@ -1,6 +1,50 @@
 # CHANGELOG
 
 
+## v1.30.2 (2026-12-20)
+
+### Documentation
+
+- Design the native app window ([#126](https://github.com/Fre0Grella/getsetmix/pull/126),
+  [`67b043c`](https://github.com/Fre0Grella/getsetmix/commit/67b043c5572ffa2526ac1ca9ae6f9ea13571cb19))
+
+Approved by the maintainer; the prototype met the speed target on Windows.
+
+Claude-Session: https://claude.ai/code/session_01P6dL1td12qj9ZvDgcjXS7e
+
+Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
+
+### Performance Improvements
+
+- **app**: Ship the local app as a folder ([#127](https://github.com/Fre0Grella/getsetmix/pull/127),
+  [`86c7a22`](https://github.com/Fre0Grella/getsetmix/commit/86c7a221c14018eb903b4d4b9a5ec8fb85f18565))
+
+* perf(app): ship the local app as a folder
+
+Step 2 of docs/design/app-window.md. The one-file build unpacked itself at every start: 6.6 s to
+  answer, against 2.6 s for a folder build of the same code.
+
+- Windows and macOS release a zip with a getsetmix/ folder; Windows builds without a console. Linux
+  keeps the one file. - The release starts each build and waits for /healthz. - Setup unpacks the
+  zip beside the old app and swaps it in, keeping bin/; it refuses entries and symlinks that leave
+  the folder. - A build without a console writes getsetmix.log in its data folder. -
+  --stop-with-parent ends the app when its stdin closes, for the companion's window (step 3).
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+Claude-Session: https://claude.ai/code/session_01P6dL1td12qj9ZvDgcjXS7e
+
+* ci: try the executables on this pull request
+
+Temporary: removed before merge.
+
+* ci: drop the temporary executables check
+
+---------
+
+Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
+
+
 ## v1.30.1 (2026-12-20)
 
 ### Bug Fixes
