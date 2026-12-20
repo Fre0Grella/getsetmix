@@ -33,6 +33,7 @@ class Worker:
     def __init__(self) -> None:
         self._queue: asyncio.Queue[str] = asyncio.Queue()
         self._cancel = threading.Event()
+        self._place = threading.Lock()  # one name pick + move at a time
         self._runners: list[asyncio.Task] = []
         self.active_downloads = 0
 
@@ -189,13 +190,14 @@ class Worker:
         root = Path(settings["library_root"])
         root.mkdir(parents=True, exist_ok=True)
         stem = render_filename(settings["filename_template"], track)
-        final, collided = unique_path(root, stem, audio.suffix.lower())
-        if collided:
-            log.warning("filename collision for %r, saved as %s", stem, final.name)
-        # Land under a hidden name and rename: a computer downloading from
-        # /api/link never sees half a file, even when the move is a copy.
-        with atomic.replacing(final) as part:
-            shutil.move(str(audio), part)
+        with self._place:  # downloads run in threads: two could pick one name
+            final, collided = unique_path(root, stem, audio.suffix.lower())
+            if collided:
+                log.warning("filename collision for %r, saved as %s", stem, final.name)
+            # Land under a hidden name and rename: a computer downloading from
+            # /api/link never sees half a file, even when the move is a copy.
+            with atomic.replacing(final) as part:
+                shutil.move(str(audio), part)
         return final
 
     def _send_later(self, tid: str, final: Path) -> None:

@@ -1,5 +1,7 @@
 import asyncio
 import importlib
+import threading
+import time
 from pathlib import Path
 
 import pytest
@@ -160,6 +162,36 @@ def test_placing_a_download_never_overwrites_a_file_already_there(env):
     assert _title(final) == "Night Drive"
     assert sorted(p.name for p in music.iterdir()) == [
         "Some Artist - Night Drive (2).mp3", "Some Artist - Night Drive.mp3"]  # no .part left
+
+
+def test_two_downloads_at_once_never_share_a_name(env, monkeypatch, tmp_path):
+    app, tid, music = env
+    track = app.db.db.get_track(tid)
+    real_move = app.worker.shutil.move
+
+    def slow_move(src, dst):  # both threads pick a name while the other moves
+        time.sleep(0.2)
+        return real_move(src, dst)
+
+    monkeypatch.setattr(app.worker.shutil, "move", slow_move)
+    audios = []
+    for name in ("one", "two"):
+        audio = tmp_path / f"{name}.mp3"
+        audio.write_bytes(name.encode())
+        audios.append(audio)
+    go = threading.Barrier(2)
+
+    def place(audio):
+        go.wait()
+        app.worker.worker._place_in_library(track, audio)
+
+    threads = [threading.Thread(target=place, args=(a,)) for a in audios]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join()
+
+    assert sorted(p.read_bytes() for p in music.iterdir()) == [b"one", b"two"]
 
 
 def test_a_track_without_title_or_artist_is_not_queued(env):

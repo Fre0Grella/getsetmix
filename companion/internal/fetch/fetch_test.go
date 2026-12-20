@@ -147,3 +147,52 @@ func TestRunReportsProgress(t *testing.T) {
 		t.Fatalf("progress %v, want %v", got, want)
 	}
 }
+
+// A different local file with the same name is the DJ's own: it goes to the
+// recycle bin whole, and only then does the server's copy take its place.
+func TestDifferentLocalFileIsRecycledBeforeTheDownloadLands(t *testing.T) {
+	fs := &fakeServer{files: map[string]string{"A - One.mp3": "from the server"}}
+	srv := httptest.NewServer(fs.handler(t))
+	defer srv.Close()
+	dir := t.TempDir()
+	dest := filepath.Join(dir, "A - One.mp3")
+	os.WriteFile(dest, []byte("my edit"), 0o644)
+	var atRecycle string
+	c := &Client{Server: config.Server{URL: srv.URL, Token: "tok", Folder: dir},
+		Recycle: func(p string) error {
+			b, _ := os.ReadFile(p)
+			atRecycle = p + "|" + string(b)
+			return os.Remove(p)
+		}}
+	rep, err := c.Run(context.Background(), ledger.NewFetched(), time.Now)
+	if err != nil || len(rep.Failed) != 0 {
+		t.Fatalf("%+v %v", rep, err)
+	}
+	if atRecycle != dest+"|my edit" {
+		t.Fatalf("recycled %q", atRecycle)
+	}
+	if got, _ := os.ReadFile(dest); string(got) != "from the server" {
+		t.Fatalf("dest %q", got)
+	}
+}
+
+func TestFailedRecycleKeepsTheLocalFile(t *testing.T) {
+	fs := &fakeServer{files: map[string]string{"A - One.mp3": "from the server"}}
+	srv := httptest.NewServer(fs.handler(t))
+	defer srv.Close()
+	dir := t.TempDir()
+	dest := filepath.Join(dir, "A - One.mp3")
+	os.WriteFile(dest, []byte("my edit"), 0o644)
+	c := &Client{Server: config.Server{URL: srv.URL, Token: "tok", Folder: dir},
+		Recycle: func(string) error { return fmt.Errorf("a deck has it loaded") }}
+	rep, err := c.Run(context.Background(), ledger.NewFetched(), time.Now)
+	if err != nil || rep.Failed["A - One.mp3"] == "" {
+		t.Fatalf("%+v %v", rep, err)
+	}
+	if got, _ := os.ReadFile(dest); string(got) != "my edit" {
+		t.Fatalf("dest %q", got)
+	}
+	if matches, _ := filepath.Glob(dest + ".part"); len(matches) != 0 {
+		t.Fatalf("leftover parts %v", matches)
+	}
+}

@@ -73,7 +73,7 @@ def test_the_cover_changes_the_audio_id_does_not_and_the_old_image_comes_back(co
 
     result = lib.write_cover(before["id"], (new, "image/png"))
 
-    assert result.previous == old and result.previous[0] != new
+    assert result.previous_cover == old and result.previous_cover[0] != new
     assert tagger.read_cover(music.path(name)) == (new, "image/png")
     assert audiohash.audio_id(music.path(name)) == before["audio_id"]  # rehashed from disk
     after = row(lib, name)
@@ -91,7 +91,7 @@ def test_a_file_without_a_cover_gets_one_and_previous_says_there_was_none(covere
     before = row(lib, "without.mp3")
     assert before["has_cover"] == 0
     result = lib.write_cover(before["id"], (JPEG, "image/jpeg"))
-    assert result.previous is None
+    assert result.previous_cover is None
     assert result.item["has_cover"] is True
     assert tagger.read_cover(music.path("without.mp3")) == (JPEG, "image/jpeg")
 
@@ -100,7 +100,7 @@ def test_none_removes_the_cover_and_hands_back_the_image(covered, music):
     lib = covered
     old = tagger.read_cover(music.path("with.mp3"))
     result = lib.write_cover(row(lib, "with.mp3")["id"], None)
-    assert result.previous == old
+    assert result.previous_cover == old
     assert result.item["has_cover"] is False
     assert tagger.read_cover(music.path("with.mp3")) is None
     assert ID3(music.path("with.mp3")).getall("APIC") == []
@@ -111,7 +111,7 @@ def test_putting_the_previous_image_back_restores_the_cover(covered, music):
     fid = row(lib, "with.flac")["id"]
     old = tagger.read_cover(music.path("with.flac"))
     undone = lib.write_cover(fid, (png(8, 8), "image/png"))
-    lib.write_cover(fid, undone.previous)
+    lib.write_cover(fid, undone.previous_cover)
     assert tagger.read_cover(music.path("with.flac")) == old
 
 

@@ -97,8 +97,6 @@ export function toastError(msg) {
   el.querySelector(".toast-x").addEventListener("click", () => el.classList.add("hidden"), { once: true });
 }
 
-// The app's own yes/no question (not the browser's confirm(), which looks
-// foreign and can be turned off). Resolves true only on `yes`; Cancel, the
 // A toast with one action (Undo); it shares toast()'s timer.
 export function toastAction(msg, label, fn) {
   const el = $("#toast");
@@ -115,6 +113,8 @@ export function toastAction(msg, label, fn) {
   toast._t = setTimeout(() => el.classList.add("hidden"), 7000);
 }
 
+// The app's own yes/no question (not the browser's confirm(), which looks
+// foreign and can be turned off). Resolves true only on `yes`; Cancel, the
 // backdrop and Escape all hide the modal, which answers false.
 export function askConfirm(text, yes, no, { danger = false } = {}) {
   const modal = $("#confirmModal");

@@ -349,3 +349,85 @@ func TestRunningSetupAgainKeepsTheFetchState(t *testing.T) {
 		t.Fatalf("fetched.json changed:\n%s\n->\n%s", before, after)
 	}
 }
+
+// Setup run again over the same folder, to pair again or after installing
+// Rekordbox, leaves the tracks that still wait for Rekordbox waiting, and
+// keeps the options set by hand in companion.json.
+func TestRunningSetupAgainKeepsWaitingTracksAndOptions(t *testing.T) {
+	w := newWizard(t)
+	w.opts.DryRunOS = false // it would replace rekordbox_dir
+	folder := t.TempDir()
+	w.choice = pcChoice{Folder: folder, Delivery: "synced", Playlist: "GetSetMix"}
+	add := func(name string) string {
+		path := filepath.Join(folder, name)
+		os.WriteFile(path, []byte("audio"), 0o644)
+		old := time.Now().Add(-time.Hour)
+		os.Chtimes(path, old, old)
+		return track.PathKey(path)
+	}
+	setup := func() *ledger.Synced {
+		t.Helper()
+		if _, err := w.pcStep(t.Context(), "server", "settings"); err != nil {
+			t.Fatal(err)
+		}
+		state, err := ledger.ReadSynced(w.opts.Home)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return state
+	}
+
+	before := add("before.mp3")
+	if _, ok := setup().Seen[before]; !ok {
+		t.Fatal("the first run left a track that was already there for import")
+	}
+
+	cfg, err := config.Load(w.opts.Home)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg.RekordboxDir, cfg.RekordboxExe = "/my/rekordbox", "/my/rekordbox.exe"
+	cfg.Server = &config.Server{URL: "http://127.0.0.1:1", Token: "old", Folder: folder, DeleteRemovedFiles: true}
+	if err := cfg.Save(w.opts.Home); err != nil {
+		t.Fatal(err)
+	}
+	held := ledger.NewFetched() // not empty, so the pairing asks the server nothing
+	held.Record(track.File{Path: "Mine.mp3", Size: 3, ID: "a1_mine"}, time.Now())
+	ledgertest.Save(t, w.opts.Home, held)
+	w.choice.Delivery, w.srvURL = "download", "http://127.0.0.1:2"
+
+	waiting := add("waiting.mp3")
+	state := setup()
+	if _, ok := state.Seen[waiting]; ok {
+		t.Error("a track waiting for Rekordbox was marked as handled")
+	}
+	if _, ok := state.Seen[before]; !ok {
+		t.Error("the state of the first run is gone")
+	}
+	cfg, err = config.Load(w.opts.Home)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.RekordboxDir != "/my/rekordbox" || cfg.RekordboxExe != "/my/rekordbox.exe" || !cfg.Server.DeleteRemovedFiles {
+		t.Errorf("options set by hand are lost: %+v %+v", cfg, cfg.Server)
+	}
+	if cfg.Server.URL != w.srvURL || cfg.Server.Token != w.token {
+		t.Errorf("the new pairing was not saved: %+v", cfg.Server)
+	}
+
+	// A damaged state.json is replaced, not a dead end.
+	if err := os.WriteFile(filepath.Join(w.opts.Home, "state.json"), []byte("{"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := setup().Seen[before]; !ok {
+		t.Error("a damaged state.json was not replaced")
+	}
+
+	// Another folder starts afresh: what it holds is not imported.
+	folder = t.TempDir()
+	w.choice.Folder = folder
+	other := add("other.mp3")
+	if _, ok := setup().Seen[other]; !ok {
+		t.Error("the tracks of a newly chosen folder were left for import")
+	}
+}

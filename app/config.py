@@ -8,9 +8,14 @@ from __future__ import annotations
 
 import contextlib
 import json
+import logging
 import os
 import threading
 from pathlib import Path
+
+from .atomic import replacing
+
+log = logging.getLogger("getsetmix")
 
 DATA_DIR = Path(os.environ.get("GSM_DATA_DIR", "./data")).resolve()
 
@@ -69,6 +74,8 @@ def patch_problem(patch: dict) -> str | None:
             return f"{key} must be between 0 and {DAYS_MAX}"
     if "filename_template" in patch and not str(patch["filename_template"]).strip():
         return "filename_template cannot be empty"
+    if "library_root" in patch and not str(patch["library_root"]).strip():
+        return "library_root cannot be empty"
     return None
 
 
@@ -91,7 +98,8 @@ class Settings:
                     # settings, say) are dropped, not an error.
                     self.data.update({k: v for k, v in stored.items() if k in DEFAULTS})
                 except Exception:
-                    pass  # corrupt config -> fall back to defaults
+                    # Unreadable config -> the defaults, but say so.
+                    log.exception("cannot read %s, using the defaults", self.path)
             for env, key in ENV_MAP.items():
                 if env in os.environ and os.environ[env] != "":
                     raw = os.environ[env]
@@ -105,7 +113,8 @@ class Settings:
     def save(self) -> None:
         with _lock:
             self.path.parent.mkdir(parents=True, exist_ok=True)
-            self.path.write_text(json.dumps(self.data, indent=2), "utf-8")
+            with replacing(self.path) as part:
+                part.write_text(json.dumps(self.data, indent=2), "utf-8")
 
     # --------------------------------------------------------------- update
     def update(self, patch: dict) -> dict:
@@ -157,4 +166,7 @@ def ensure_dirs() -> None:
     DATA_DIR.mkdir(parents=True, exist_ok=True)
     (DATA_DIR / "tmp").mkdir(parents=True, exist_ok=True)
     (DATA_DIR / "covers").mkdir(parents=True, exist_ok=True)
-    Path(settings["library_root"]).mkdir(parents=True, exist_ok=True)
+    try:
+        Path(settings["library_root"]).mkdir(parents=True, exist_ok=True)
+    except OSError:
+        log.exception("cannot create the library folder %s", settings["library_root"])

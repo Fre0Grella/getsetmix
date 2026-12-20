@@ -194,8 +194,8 @@ Plain manifests live in `deploy/k8s/getsetmix.yaml` (Namespace, ConfigMap, PVCs 
 
 ```bash
 # 1. build & push the image, then point the Deployment at it
-docker build -t ghcr.io/Fre0Grella/getsetmix:latest .
-docker push ghcr.io/Fre0Grella/getsetmix:latest
+docker build -t ghcr.io/fre0grella/getsetmix:latest .
+docker push ghcr.io/fre0grella/getsetmix:latest
 
 # 2. apply
 kubectl apply -f deploy/k8s/getsetmix.yaml
@@ -356,7 +356,7 @@ merged commit, so a commit whose tests fail on `main` never ships:
 ```text
 feat: …  →  semantic-release tags v1.1.0, publishes the GitHub Release with
             getsetmix-windows-x64.exe / -macos-arm64 / -linux-x64, and pushes
-            ghcr.io/Fre0Grella/getsetmix:1.1.0 (+ :1.1, :1)
+            ghcr.io/fre0grella/getsetmix:1.1.0 (+ :1.1, :1)
 ```
 
 The website lives in `site/` — a static landing page (`index.html`) and documentation (`docs.html`), no build step. Edit and push; the workflow handles the rest.

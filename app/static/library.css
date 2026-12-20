@@ -27,6 +27,7 @@ body.view-library .engine-banner { display: none !important; }
 
 /* ------------------------------------------------------------- notices */
 .lib-banner { margin: 12px var(--gutter) 0; } /* a .notice */
+.lib-banner p { margin: 0 0 10px; }
 .lib-progress {
   display: flex; align-items: center; gap: 12px;
   margin: 14px var(--gutter) 0; font-size: .82rem;

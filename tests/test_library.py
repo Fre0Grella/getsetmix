@@ -271,6 +271,34 @@ def test_an_unmounted_library_trips_the_guard(lib, music, tmp_path):
     assert counts(lib) == {"present": 20}
 
 
+def test_files_said_to_be_really_gone_pass_the_guard_once(lib, music):
+    _fill(music, 60)
+    lib.reconcile()
+    for i in range(30):
+        music.remove(f"t{i:03}.mp3")
+    lib.reconcile()
+    assert lib.status()["unavailable"] is True
+
+    lib.reconcile(accept_missing=True)
+    assert lib.status()["unavailable"] is False
+    assert counts(lib) == {"present": 30, "missing": 30}
+
+    for i in range(30, 45):
+        music.remove(f"t{i:03}.mp3")
+    lib.reconcile()
+    assert lib.status()["unavailable"] is True  # the next mass delete is asked about again
+
+
+@pytest.mark.parametrize("files", [3, 20])
+def test_an_unmounted_library_is_never_taken_for_really_gone(lib, music, tmp_path, files):
+    _fill(music, files)
+    lib.reconcile()
+    music.root.rename(tmp_path / "unmounted")
+    lib.reconcile(accept_missing=True)
+    assert lib.status()["unavailable"] is True
+    assert counts(lib) == {"present": files}
+
+
 def test_moves_do_not_count_against_the_guard(lib, music):
     _fill(music, 30)
     lib.reconcile()

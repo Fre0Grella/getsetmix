@@ -696,15 +696,6 @@ BUILTIN_RULESETS: list[dict] = [
 ]
 
 
-# default_fields and allowed_fields: not called by the app yet, for batch editing (#47).
-def default_fields(rule_id: str) -> tuple[str, ...]:
-    return _rule(rule_id).fields
-
-
-def allowed_fields(rule_id: str) -> tuple[str, ...]:
-    return _rule(rule_id).allowed
-
-
 def _rule(rule_id: str) -> Rule:
     try:
         return _BY_ID[rule_id]

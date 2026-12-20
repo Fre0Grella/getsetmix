@@ -8,6 +8,7 @@ import uuid
 from collections.abc import Iterator
 from contextlib import contextmanager
 from datetime import UTC, datetime
+from pathlib import Path
 
 from .config import DATA_DIR
 
@@ -133,6 +134,7 @@ CREATE INDEX IF NOT EXISTS edit_changes_edit ON edit_changes (edit_id, file_id);
 #   any download phase -> error (per-track retry allowed)
 EDITABLE_STATUSES = ("staged", "fetch_error", "error")
 ACTIVE_STATUSES = ("queued", "downloading", "tagging")
+LIST_INGESTED_LIMIT = 200  # the page polls the list: older finished rows stay in the database only
 
 
 def iso(ts: float) -> str:
@@ -231,7 +233,17 @@ class Database:
         return rows[0] if rows else None
 
     def list_tracks(self) -> list[dict]:
-        return self._query("SELECT * FROM tracks ORDER BY created_at DESC, id DESC")
+        """Every unfinished row, and only the newest LIST_INGESTED_LIMIT finished ones."""
+        return self._query(
+            "SELECT * FROM tracks WHERE status != 'ingested' OR id IN ("
+            "SELECT id FROM tracks WHERE status = 'ingested' "
+            "ORDER BY created_at DESC, id DESC LIMIT ?) ORDER BY created_at DESC, id DESC",
+            (LIST_INGESTED_LIMIT,),
+        )
+
+    def cover_names(self) -> set[str]:
+        return {Path(r["cover_path"]).name for r in self._query(
+            "SELECT cover_path FROM tracks WHERE cover_path != ''")}
 
     def delete_track(self, tid: str) -> None:
         self._exec("DELETE FROM tracks WHERE id = ?", (tid,))

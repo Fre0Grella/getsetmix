@@ -5,7 +5,7 @@
 ## Context
 
 GetSetMix already runs in Kubernetes (namespace `getsetmix`, Deployment pinned to
-`ghcr.io/Fre0Grella/getsetmix:latest`, Service :80 → container :8765). Two things
+`ghcr.io/fre0grella/getsetmix:latest`, Service :80 → container :8765). Two things
 shipped in **v1.2.0** that this deploy needs to activate:
 
 1. **Share to GetSetMix** — the web UI is now an installable PWA with a Web Share
@@ -13,7 +13,7 @@ shipped in **v1.2.0** that this deploy needs to activate:
    only works when the instance is reachable over HTTPS**, because browsers refuse
    to install a PWA from an insecure origin. So the real new infra requirement is a
    **TLS Ingress** in front of the existing Service.
-2. New immutable image tags exist: `ghcr.io/Fre0Grella/getsetmix:1.2.0` (+ `:1.2`, `:1`).
+2. New immutable image tags exist: `ghcr.io/fre0grella/getsetmix:1.2.0` (+ `:1.2`, `:1`).
 
 Manifests live in `deploy/k8s/getsetmix.yaml` (it already contains a commented TLS
 Ingress example to adapt). iOS is **not** supported (Safari has no Web Share Target).
@@ -34,7 +34,7 @@ Pin the immutable tag instead of `:latest` (cleaner for rollback):
 
 ```bash
 kubectl -n getsetmix set image deployment/getsetmix \
-  getsetmix=ghcr.io/Fre0Grella/getsetmix:1.2.0
+  getsetmix=ghcr.io/fre0grella/getsetmix:1.2.0
 kubectl -n getsetmix rollout status deployment/getsetmix
 ```
 

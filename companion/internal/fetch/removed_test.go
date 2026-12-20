@@ -214,7 +214,9 @@ func TestAFileReplacedOnTheServerIsNotARemoval(t *testing.T) {
 		Removed: []track.Tombstone{tomb("a1_b", "House/b.mp3", "deleted")}}
 
 	rep := run(t, c, state)
-	if len(rep.Removed) != 0 || len(state.Removed) != 0 || len(bin.moved) != 0 {
+	// the old b.mp3 is a different file at the new track's path: the download
+	// recycles it, which is not a removal
+	if len(rep.Removed) != 0 || len(rep.Recycled) != 0 || len(state.Removed) != 0 || len(bin.moved) != 1 {
 		t.Fatalf("report %+v, removed %+v, recycled %v", rep, state.Removed, bin.moved)
 	}
 }
