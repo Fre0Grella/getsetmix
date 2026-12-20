@@ -69,18 +69,21 @@ jobs:
       matrix:
         include:
           - os: windows-latest
-            artifact: getsetmix-windows-x64.exe
-            built: dist/getsetmix.exe
+            artifact: getsetmix-windows-x64.zip
+            built: dist/getsetmix/getsetmix.exe
+            mode: "--onedir --noconsole"
             sep: ";"
             icon: "--icon app/static/assets/favicon.ico"
           - os: macos-latest
-            artifact: getsetmix-macos-arm64
-            built: dist/getsetmix
+            artifact: getsetmix-macos-arm64.zip
+            built: dist/getsetmix/getsetmix
+            mode: "--onedir"
             sep: ":"
             icon: ""
           - os: ubuntu-latest
             artifact: getsetmix-linux-x64
             built: dist/getsetmix
+            mode: "--onefile"
             sep: ":"
             icon: ""
     runs-on: ${{ matrix.os }}
@@ -100,7 +103,7 @@ jobs:
       - name: Build executable
         shell: bash
         run: >
-          pyinstaller --onefile --name getsetmix
+          pyinstaller ${{ matrix.mode }} --name getsetmix
           --add-data "app/static${{ matrix.sep }}app/static"
           --add-data "LICENSE${{ matrix.sep }}."
           --add-data "THIRD-PARTY-NOTICES.md${{ matrix.sep }}."
@@ -109,13 +112,33 @@ jobs:
           ${{ matrix.icon }}
           run_local.py
 
+      # A no-console build prints nothing, so --help proves nothing: start the
+      # server and wait for it to answer, as a user would.
       - name: Smoke-test the binary
         shell: bash
-        run: ${{ matrix.built }} --help
+        run: |
+          GSM_DATA_DIR="$RUNNER_TEMP/gsm-smoke" "${{ matrix.built }}" --no-browser --port 8799 &
+          pid=$!
+          trap 'kill $pid' EXIT
+          for _ in $(seq 60); do
+            curl -sf http://127.0.0.1:8799/healthz && exit 0
+            sleep 1
+          done
+          echo "no answer from /healthz in 60 s" >&2
+          exit 1
 
-      - name: Rename artifact
+      # The folder builds start fast (no unpacking at every start) but are many
+      # files: ship each as one zip with a single top folder, getsetmix/.
+      # zip -y keeps the symlinks and -r the exec bit on macOS; 7z is on the
+      # Windows runner and zip is not.
+      - name: Package
         shell: bash
-        run: mv "${{ matrix.built }}" "dist/${{ matrix.artifact }}"
+        run: |
+          case "${{ runner.os }}" in
+            Windows) (cd dist && 7z a -tzip "${{ matrix.artifact }}" getsetmix) ;;
+            macOS)   (cd dist && zip -qry "${{ matrix.artifact }}" getsetmix) ;;
+            *)       mv "${{ matrix.built }}" "dist/${{ matrix.artifact }}" ;;
+          esac
 
       - uses: actions/upload-artifact@v4
         with:

@@ -355,7 +355,7 @@ merged commit, so a commit whose tests fail on `main` never ships:
 
 ```text
 feat: …  →  semantic-release tags v1.1.0, publishes the GitHub Release with
-            getsetmix-windows-x64.exe / -macos-arm64 / -linux-x64, and pushes
+            getsetmix-windows-x64.zip / -macos-arm64.zip / -linux-x64, and pushes
             ghcr.io/fre0grella/getsetmix:1.1.0 (+ :1.1, :1)
 ```
 
