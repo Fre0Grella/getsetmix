@@ -1,6 +1,31 @@
 # CHANGELOG
 
 
+## v1.31.0 (2026-12-20)
+
+### Features
+
+- **app**: Open GetSetMix in a native window
+  ([#128](https://github.com/Fre0Grella/getsetmix/pull/128),
+  [`9322dde`](https://github.com/Fre0Grella/getsetmix/commit/9322ddec4535b6d13bbecbdfee6208587fbac095))
+
+Steps 3 and 4 of docs/design/app-window.md, in one pull request: each merge is released, and step 3
+  alone would ask twice.
+
+- `gsm-companion app` opens the system web view (WebView2, WKWebView) with a choice page built in
+  (en/it, light/dark). The local app starts hidden at once, with --stop-with-parent, and stops when
+  the server is chosen or the window closes; one already running is used and left alone. If it
+  fails: the error, "Try again", the log. - Measured on Windows: the choice in 0.8 s, the local page
+  2.1 s after "On this computer". - Shortcuts and Setup's "open" run the companion's `app`; the
+  macOS app gets its Dock icon. - Gone: the landing view, `server_url`, run_local's --window. - The
+  app writes its log to a file when the companion starts it: a null stdout is not None. - Decisions
+  13 and 14 in the architecture log; notices for go-webview2, go-winloader and webview_go.
+
+Claude-Session: https://claude.ai/code/session_01P6dL1td12qj9ZvDgcjXS7e
+
+Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
+
+
 ## v1.30.2 (2026-12-20)
 
 ### Documentation
