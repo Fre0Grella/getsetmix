@@ -10,4 +10,10 @@ require (
 	golang.org/x/text v0.43.0
 )
 
-require rsc.io/qr v0.2.0
+require (
+	github.com/jchv/go-webview2 v0.0.0-20260205173254-56598839c808
+	github.com/webview/webview_go v0.0.0-20240831120633-6173450d4dd6
+	rsc.io/qr v0.2.0
+)
+
+require github.com/jchv/go-winloader v0.0.0-20250406163304-c1995be93bd1 // indirect

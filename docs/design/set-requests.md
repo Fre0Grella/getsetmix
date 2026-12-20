@@ -34,8 +34,9 @@ downloaded itself. That changes the one-way rule in
   (section 2). The DJ drags it in.
 - **Sending anything else to the server.** Only tracks the app downloaded
   here travel up; edits, deletions and files copied in by hand do not.
-- **Choosing per download inside one window.** The choice is made on the
-  landing view; switching means going back to it.
+- **Choosing per download inside one window.** The choice is made when the
+  window opens ([app-window.md](app-window.md)); switching means opening it
+  again.
 
 ## 2. Research: getting a track into an open Rekordbox
 
@@ -63,22 +64,14 @@ download on this computer** (off by default). Ticked, Setup also runs the
 shortcut, and writes the local app's `config.json` with:
 
 - `library_root`: the tracks folder, the same one the companion fills;
-- `server_url`: the paired server's address (new setting);
 - `outbox`: the `outbox` folder in the companion's folder (new setting).
 
 Unticked, the server path is what it is today.
 
 ### 3.2 The landing view
 
-The local app, when `server_url` is set, opens on a landing view with two
-choices:
-
-- **Download on the server** opens the server's GetSetMix in the same
-  window, with whatever login the server asks for (token or Basic Auth, as
-  in a browser today).
-- **Download on this computer** opens the local app as it is today.
-
-Without `server_url` (plain "Just this computer") there is no landing view.
+The choice between the server and this computer now lives in the
+companion's window, not in the web page: see [app-window.md](app-window.md).
 The phone keeps using the server directly.
 
 ### 3.3 The outbox
@@ -182,7 +175,7 @@ Decision 12 in the log:
   belongs in one folder.
 - **A tick per download in the server's form, the server passing the job to
   the laptop.** Needs the laptop reachable from the server and online; the
-  landing view gives the same choice with no new channel.
+  choice when the window opens gives the same with no new channel.
 - **Two shortcuts, one per GetSetMix.** Rejected by the maintainer: one
   entry point.
 - **The companion uploads every file it does not know.** Cannot tell a
@@ -201,8 +194,7 @@ Decision 12 in the log:
 
 - Setup: the checkbox adds the local steps and the three settings;
   unticked, the server path is unchanged (existing tests).
-- App: the landing view appears only with `server_url`; a finished download
-  leaves one outbox file, and none without an outbox.
+- App: a finished download leaves one outbox file, and none without an outbox.
 - Server: upload refuses taken paths, paths outside the root, bad tokens; a
   good upload is listed with its id.
 - Companion: `fetch` uploads complete outbox tracks, records them, does not

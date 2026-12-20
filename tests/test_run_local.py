@@ -4,6 +4,7 @@ import socket
 import subprocess
 import sys
 import time
+import urllib.request
 
 import run_local
 
@@ -20,7 +21,7 @@ def test_a_build_without_a_console_logs_to_a_file_and_trims_it(tmp_path, monkeyp
     assert (tmp_path / "getsetmix.log.1").stat().st_size > 1 << 20
 
 
-def test_the_server_stops_when_its_parent_closes_stdin(tmp_path):
+def test_the_server_stops_when_its_parent_closes_stdin_and_keeps_a_log(tmp_path):
     with socket.socket() as s:
         s.bind(("127.0.0.1", 0))
         port = s.getsockname()[1]
@@ -30,11 +31,17 @@ def test_the_server_stops_when_its_parent_closes_stdin(tmp_path):
     try:
         url = f"http://127.0.0.1:{port}"
         deadline = time.monotonic() + 30
-        while not run_local.already_running(url):
-            assert time.monotonic() < deadline, "the server did not start"
-            time.sleep(0.2)
+        while True:
+            try:
+                urllib.request.urlopen(url + "/healthz", timeout=2).close()
+                break
+            except OSError:
+                assert time.monotonic() < deadline, "the server did not start"
+                time.sleep(0.2)
         assert proc.stdin is not None
         proc.stdin.close()
         proc.wait(timeout=15)  # raises if the server is still up
     finally:
         proc.kill()
+    # The companion's window shows no console: the log must be in the file.
+    assert "Uvicorn running" in (tmp_path / "data" / "getsetmix.log").read_text("utf-8")

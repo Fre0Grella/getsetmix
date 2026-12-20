@@ -5,6 +5,7 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"flag"
 	"fmt"
@@ -16,6 +17,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/Fre0Grella/getsetmix/companion/internal/appwindow"
 	"github.com/Fre0Grella/getsetmix/companion/internal/config"
 	"github.com/Fre0Grella/getsetmix/companion/internal/fetch"
 	"github.com/Fre0Grella/getsetmix/companion/internal/importer"
@@ -36,6 +38,7 @@ const usage = `gsm-companion %s — imports GetSetMix downloads into Rekordbox
 
 Usage:
   gsm-companion                         open GetSetMix Setup (also: wizard [--demo])
+  gsm-companion app                     open the GetSetMix window (what its shortcut runs)
   gsm-companion setup [--folder DIR]... [--playlist NAME] [--import-existing]
   gsm-companion install [--autostart]   create the "Rekordbox (GetSetMix)" launcher
   gsm-companion launch                  import new tracks, then start Rekordbox
@@ -69,6 +72,8 @@ func main() {
 	switch cmd {
 	case "wizard":
 		err = cmdWizard(home, logger, args)
+	case "app":
+		err = cmdApp(home, logger)
 	case "setup":
 		err = cmdSetup(home, args)
 	case "install":
@@ -232,6 +237,29 @@ func cmdWizard(home string, logger *log.Logger, args []string) error {
 		Version: version, Home: home, Exe: exe, Demo: *demo, NoWindow: *noWindow, DryRunOS: *dryRunOS,
 		Image: *image, AppURL: *app, PairPort: *port, Log: logger,
 	})
+}
+
+// -------------------------------------------------------------------- app
+
+// cmdApp opens the GetSetMix window (docs/design/app-window.md): the choice
+// between the paired server and this computer, then that page.
+func cmdApp(home string, logger *log.Logger) error {
+	exe, data := setup.LocalApp(home)
+	o := appwindow.Options{
+		Engine: exe, AppData: data, DataDir: filepath.Join(home, "window"),
+		Open: setup.OpenPath, Logf: logger.Printf,
+	}
+	if cfg, err := config.Load(home); err == nil && cfg.Server != nil {
+		o.Server = cfg.Server.URL
+	}
+	var settings struct {
+		Language string `json:"language"`
+	}
+	if b, err := os.ReadFile(filepath.Join(data, "config.json")); err == nil {
+		_ = json.Unmarshal(b, &settings)
+	}
+	o.Language = settings.Language
+	return appwindow.Run(o)
 }
 
 // ---------------------------------------------------------------- install

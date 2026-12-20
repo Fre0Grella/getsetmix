@@ -1,0 +1,119 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>GetSetMix</title>
+<style>
+  :root {
+    color-scheme: light dark;
+    --bg: oklch(0.975 0.004 260); --surface: oklch(0.995 0.002 260); --line: oklch(0.90 0.008 260);
+    --text: oklch(0.22 0.025 262); --text-2: oklch(0.45 0.02 262);
+    --accent: oklch(0.55 0.19 259); --accent-wash: oklch(0.55 0.19 259 / 0.09);
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: oklch(0.17 0.008 262); --surface: oklch(0.20 0.010 262); --line: oklch(0.31 0.012 262);
+      --text: oklch(0.94 0.006 262); --text-2: oklch(0.75 0.012 262);
+      --accent: oklch(0.68 0.16 259); --accent-wash: oklch(0.68 0.16 259 / 0.12);
+    }
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; min-height: 100vh; display: grid; place-items: center; padding: 24px;
+    background: var(--bg); color: var(--text);
+    font: 15px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif;
+  }
+  main { width: min(460px, 100%); }
+  .wordmark { font-weight: 800; font-style: italic; font-size: 1.3rem; letter-spacing: -.025em; margin: 0 0 20px; }
+  .wordmark em { color: var(--accent); }
+  h1 { font-size: 1.25rem; margin: 0 0 14px; }
+  .choice {
+    display: block; width: 100%; text-align: left; margin: 0 0 10px; padding: 14px 16px;
+    font: inherit; color: inherit; background: var(--surface); cursor: pointer;
+    border: 1px solid var(--line); border-radius: 12px;
+  }
+  .choice:hover, .choice:focus-visible { border-color: var(--accent); background: var(--accent-wash); outline: none; }
+  .choice strong { display: block; font-size: 1.02rem; }
+  .hint { color: var(--text-2); font-size: .9rem; }
+  .row { display: flex; gap: 10px; margin-top: 16px; }
+  .btn {
+    font: inherit; padding: 8px 16px; border-radius: 999px; cursor: pointer;
+    border: 1px solid var(--line); background: var(--surface); color: var(--text);
+  }
+  .btn-primary { background: var(--accent); border-color: var(--accent); color: white; }
+  .spinner {
+    width: 22px; height: 22px; border-radius: 50%; display: inline-block; vertical-align: middle;
+    border: 3px solid var(--line); border-top-color: var(--accent); animation: spin .8s linear infinite;
+    margin-right: 10px;
+  }
+  @keyframes spin { to { transform: rotate(1turn); } }
+  @media (prefers-reduced-motion: reduce) { .spinner { animation-duration: 3s; } }
+  [hidden] { display: none !important; }
+</style>
+</head>
+<body>
+<main>
+  <p class="wordmark">getset<em>mix</em></p>
+
+  <section id="choosing" hidden>
+    <h1 data-t="where"></h1>
+    <button type="button" class="choice" data-act="server">
+      <strong data-t="server"></strong>
+      <span class="hint" data-t="serverHint"></span>
+      <span class="hint" id="serverAddr"></span>
+    </button>
+    <button type="button" class="choice" data-act="here">
+      <strong data-t="here"></strong>
+      <span class="hint" data-t="hereHint"></span>
+    </button>
+  </section>
+
+  <section id="starting" hidden role="status">
+    <p><span class="spinner" aria-hidden="true"></span><span data-t="starting"></span></p>
+  </section>
+
+  <section id="failed" hidden role="alert">
+    <h1 data-t="failed"></h1>
+    <p class="hint" data-t="failedHint"></p>
+    <div class="row">
+      <button type="button" class="btn btn-primary" data-act="retry" data-t="retry"></button>
+      <button type="button" class="btn" data-act="log" data-t="log"></button>
+    </div>
+  </section>
+</main>
+<script>
+  // Filled in by the companion (appwindow.choicePage).
+  const S = /*SETTINGS*/{};
+  const T = {
+    en: {
+      where: "Where to download?",
+      server: "On the server", serverHint: "This computer gets the tracks every 15 minutes, or when you open Rekordbox.",
+      here: "On this computer", hereHint: "Right away, for a request during a set: then drag it into Rekordbox.",
+      starting: "Starting GetSetMix…",
+      failed: "GetSetMix did not start on this computer",
+      failedHint: "Try again. If it keeps failing, the log says why.",
+      retry: "Try again", log: "Show the log",
+    },
+    it: {
+      where: "Dove scarichi?",
+      server: "Sul server", serverHint: "Questo computer riceve le tracce ogni 15 minuti, o quando apri Rekordbox.",
+      here: "Su questo computer", hereHint: "Subito, per una richiesta durante il set: poi trascinala in Rekordbox.",
+      starting: "Avvio di GetSetMix…",
+      failed: "GetSetMix non si è avviato su questo computer",
+      failedHint: "Riprova. Se non funziona ancora, il log dice perché.",
+      retry: "Riprova", log: "Mostra il log",
+    },
+  }[S.lang];
+  document.documentElement.lang = S.lang;
+  document.querySelectorAll("[data-t]").forEach((el) => { el.textContent = T[el.dataset.t]; });
+  try { document.getElementById("serverAddr").textContent = ` ${new URL(S.server).host}`; } catch { /* no server */ }
+  document.querySelectorAll("[data-act]").forEach((b) => b.addEventListener("click", () => window.gsm(b.dataset.act)));
+  // The companion moves the page on: show("starting"), show("failed").
+  function show(state) {
+    for (const id of ["choosing", "starting", "failed"]) document.getElementById(id).hidden = id !== state;
+  }
+  show(S.state);
+</script>
+</body>
+</html>

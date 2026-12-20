@@ -396,7 +396,7 @@ func (w *Wizard) handleOpen(rw http.ResponseWriter, r *http.Request) {
 		return
 	}
 	w.mu.Lock()
-	url, folder, app := w.srvURL, w.choice.Folder, w.pc.AppExe
+	url, folder := w.srvURL, w.choice.Folder
 	w.mu.Unlock()
 	if w.opts.Demo {
 		writeJSON(rw, map[string]bool{"ok": true})
@@ -407,9 +407,9 @@ func (w *Wizard) handleOpen(rw http.ResponseWriter, r *http.Request) {
 	case "server":
 		err = openURL(url)
 	case "folder":
-		err = openPath(folder)
+		err = OpenPath(folder)
 	case "app":
-		err = launchApp(app)
+		err = w.launchApp()
 	case "tailscale":
 		err = openURL("https://tailscale.com/download")
 	case "tailscale-https":

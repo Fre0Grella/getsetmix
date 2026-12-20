@@ -103,8 +103,8 @@ func openURL(url string) error {
 	}
 }
 
-// openPath shows a folder or opens a file with its default program.
-func openPath(path string) error {
+// OpenPath shows a folder or opens a file with its default program.
+func OpenPath(path string) error {
 	switch runtime.GOOS {
 	case "windows":
 		return exec.Command("explorer", path).Start()

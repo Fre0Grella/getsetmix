@@ -273,22 +273,22 @@ func TestDownloadHereInstallsTheAppToo(t *testing.T) {
 	}
 
 	dir := t.TempDir()
-	os.WriteFile(filepath.Join(dir, "config.json"), []byte(`{"server_url": "https://old", "outbox": "/old"}`), 0o644)
-	if err := writeAppSettings(dir, "/music", "https://gsm.example", "/home/outbox"); err != nil {
+	os.WriteFile(filepath.Join(dir, "config.json"), []byte(`{"outbox": "/old"}`), 0o644)
+	if err := writeAppSettings(dir, "/music", "/home/outbox"); err != nil {
 		t.Fatal(err)
 	}
 	var got map[string]any
 	data, _ := os.ReadFile(filepath.Join(dir, "config.json"))
 	json.Unmarshal(data, &got)
-	if got["server_url"] != "https://gsm.example" || got["outbox"] != "/home/outbox" {
+	if _, has := got["server_url"]; has || got["outbox"] != "/home/outbox" {
 		t.Fatalf("%v", got)
 	}
-	// "Just this computer" afterwards: no landing view, no outbox.
-	writeAppSettings(dir, "/music", "", "")
+	// "Just this computer" afterwards: no outbox.
+	writeAppSettings(dir, "/music", "")
 	data, _ = os.ReadFile(filepath.Join(dir, "config.json"))
 	json.Unmarshal(data, &got)
-	if got["server_url"] != "" || got["outbox"] != "" {
-		t.Fatalf("local mode kept the server: %v", got)
+	if got["outbox"] != "" {
+		t.Fatalf("local mode kept the outbox: %v", got)
 	}
 }
 
@@ -306,7 +306,7 @@ func TestRandomCode(t *testing.T) {
 func TestWriteAppSettingsKeepsOthers(t *testing.T) {
 	dir := t.TempDir()
 	os.WriteFile(filepath.Join(dir, "config.json"), []byte(`{"language": "it", "library_root": "/old"}`), 0o644)
-	if err := writeAppSettings(dir, `C:\Music\GSM`, "", ""); err != nil {
+	if err := writeAppSettings(dir, `C:\Music\GSM`, ""); err != nil {
 		t.Fatal(err)
 	}
 	var got map[string]any

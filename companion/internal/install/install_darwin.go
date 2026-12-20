@@ -170,7 +170,8 @@ func appBundle() string {
 }
 
 // InstallApp creates ~/Applications/GetSetMix.app, which opens the local
-// app window (`exe --window`). icns, if not empty, becomes its icon.
+// app window (`exe app`, exe being the companion). icns, if not empty,
+// becomes its icon.
 func InstallApp(exe, icns string) (Result, error) {
 	var res Result
 	app := appBundle()
@@ -178,7 +179,7 @@ func InstallApp(exe, icns string) (Result, error) {
 	if err := os.MkdirAll(macos, 0o755); err != nil {
 		return res, err
 	}
-	script := "#!/bin/sh\nexec " + shellQuote(exe) + " --window\n"
+	script := "#!/bin/sh\nexec " + shellQuote(exe) + " app\n"
 	if err := os.WriteFile(filepath.Join(macos, "launch"), []byte(script), 0o755); err != nil {
 		return res, err
 	}
@@ -196,7 +197,6 @@ func InstallApp(exe, icns string) (Result, error) {
 <key>CFBundleIdentifier</key><string>com.getsetmix.app</string>
 <key>CFBundleExecutable</key><string>launch</string>
 <key>CFBundlePackageType</key><string>APPL</string>
-<key>LSUIElement</key><true/>
 %s
 </dict></plist>
 `, AppName, icon)
