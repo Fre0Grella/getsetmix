@@ -50,14 +50,14 @@ func TestAnAbandonedLockIsTakenOver(t *testing.T) {
 	if _, err := LockFetch(dir); err != nil {
 		t.Fatal(err)
 	}
-	age(t, dir, fetchLockFile, time.Hour)
+	age(t, dir, fetchLockFile, lockLimit-time.Minute)
 	if _, err := LockFetch(dir); !errors.Is(err, ErrFetchRunning) {
-		t.Fatalf("an hour-old fetch.lock: %v", err)
+		t.Fatalf("a recent fetch.lock: %v", err)
 	}
-	age(t, dir, fetchLockFile, 3*time.Hour)
+	age(t, dir, fetchLockFile, lockLimit+time.Minute)
 	l, err := LockFetch(dir)
 	if err != nil {
-		t.Fatalf("a three-hour-old fetch.lock was not taken over: %v", err)
+		t.Fatalf("an abandoned fetch.lock was not taken over: %v", err)
 	}
 	l.Unlock()
 
@@ -65,7 +65,7 @@ func TestAnAbandonedLockIsTakenOver(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(dir, syncLockFile), nil, 0o644); err != nil {
 		t.Fatal(err)
 	}
-	age(t, dir, syncLockFile, syncLockLimit+time.Minute)
+	age(t, dir, syncLockFile, lockLimit+time.Minute)
 	s, err := LockSync(dir, 0)
 	if err != nil {
 		t.Fatalf("an abandoned sync.lock was not taken over: %v", err)
@@ -106,12 +106,12 @@ func TestOneSyncAtATime(t *testing.T) {
 	}
 }
 
-// A sync that holds the lock longer than the lock's limit keeps it: it
+// A fetch or a sync that holds its lock longer than the limit keeps it: it
 // refreshes the file while it runs.
-func TestAHeldSyncLockStaysFresh(t *testing.T) {
-	limit, beat := syncLockLimit, syncBeat
-	syncLockLimit, syncBeat = 600*time.Millisecond, 50*time.Millisecond
-	t.Cleanup(func() { syncLockLimit, syncBeat = limit, beat })
+func TestAHeldLockStaysFresh(t *testing.T) {
+	limit, beat := lockLimit, lockBeat
+	lockLimit, lockBeat = 600*time.Millisecond, 50*time.Millisecond
+	t.Cleanup(func() { lockLimit, lockBeat = limit, beat })
 
 	dir := t.TempDir()
 	l, err := LockSync(dir, 0)
@@ -119,7 +119,15 @@ func TestAHeldSyncLockStaysFresh(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer l.Unlock()
-	time.Sleep(2 * syncLockLimit)
+	f, err := LockFetch(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Unlock()
+	time.Sleep(2 * lockLimit)
+	if _, err := LockFetch(dir); !errors.Is(err, ErrFetchRunning) {
+		t.Fatalf("a running fetch's lock was taken over: %v", err)
+	}
 	if _, err := LockSync(dir, 0); !errors.Is(err, ErrSyncRunning) {
 		t.Fatalf("a running sync's lock was taken over: %v", err)
 	}

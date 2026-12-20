@@ -84,9 +84,10 @@ async def library_status():
 
 
 @router.post("/rescan", status_code=202)
-async def library_rescan():
-    """Reconcile now, in the background; `started` is false while a pass already runs."""
-    return {"started": library.current().trigger()}
+async def library_rescan(accept_missing: bool = False):
+    """Reconcile now, in the background; `started` is false while a pass already runs.
+    `accept_missing` lets this one pass mark as missing more files than the guard allows."""
+    return {"started": library.current().trigger(accept_missing)}
 
 
 @router.delete("/trash")

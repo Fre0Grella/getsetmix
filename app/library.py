@@ -107,14 +107,6 @@ class WriteResult:
         return self.differs is None
 
 
-@dataclass
-class CoverResult:
-    """What write_cover did: the updated item, and the image it replaced as
-    (bytes, mime type), or None if the file had no cover."""
-    item: dict | None
-    previous: tuple[bytes, str] | None
-
-
 def check_image(data: bytes) -> tuple[bytes, str]:
     """An image taken as a cover, with its mime type read from its bytes.
     Raises LibraryError: 413 over 10 MB, 400 not a JPEG, PNG or WebP image."""
@@ -368,7 +360,7 @@ class Library:
         return rev
 
     # ------------------------------------------------------------ passes
-    def trigger(self) -> bool:
+    def trigger(self, accept_missing: bool = False) -> bool:
         """Start a pass in the background; False if one is running (dropped)."""
         if not self._pass.acquire(blocking=False):
             return False
@@ -376,7 +368,7 @@ class Library:
 
         def run() -> None:
             try:
-                self._reconcile()
+                self._reconcile(accept_missing)
             except Exception:
                 log.exception("library reconcile failed")
             finally:
@@ -390,12 +382,12 @@ class Library:
         """Until no background pass runs; False on timeout."""
         return self._idle.wait(timeout)
 
-    def reconcile(self) -> dict | None:
+    def reconcile(self, accept_missing: bool = False) -> dict | None:
         """One pass, now, in this thread; None if another pass is running."""
         if not self._pass.acquire(blocking=False):
             return None
         try:
-            return self._reconcile()
+            return self._reconcile(accept_missing)
         finally:
             self._pass.release()
 
@@ -411,7 +403,9 @@ class Library:
                              (cols["artists"], cols["problems"], r["id"]))
         return len(rows)
 
-    def _reconcile(self) -> dict:
+    def _reconcile(self, accept_missing: bool) -> dict:
+        """`accept_missing`: someone said the vanished files are really gone,
+        so the guard lets a mass delete pass. Without the folder itself it never does."""
         self._backfill()
         root = self.root()
         now = self.clock()
@@ -466,7 +460,9 @@ class Library:
                 summary["back"] += 1
             vanished = [r for r in away if r["state"] == "present" and r["id"] not in moved
                         and not (root / r["path"]).exists()]
-            too_many = (len(vanished) > GUARD_SHARE * library_size and len(vanished) > GUARD_MIN)
+            mass = len(vanished) > GUARD_SHARE * library_size and len(vanished) > GUARD_MIN
+            too_many = bool(vanished) and (
+                not root.is_dir() or (mass and not accept_missing))
             if too_many:
                 log.warning("library: %d of %d files vanished at once; marking none missing "
                             "until the library is available again", len(vanished), library_size)
@@ -1068,7 +1064,7 @@ class Library:
                 self._edit(row, path, changes, ", ".join(what), cover=cover)
         return WriteResult(item=self.item(file_id), previous_cover=previous)
 
-    def write_cover(self, file_id: int, image: tuple[bytes, str] | None) -> CoverResult:
+    def write_cover(self, file_id: int, image: tuple[bytes, str] | None) -> WriteResult:
         """Replace the embedded cover of one file with `image` (JPEG, PNG or WebP
         bytes and a mime type, which is checked against the bytes and replaced
         by what they are), or remove it with None (design 4.3).
@@ -1079,8 +1075,7 @@ class Library:
         back. Raises LibraryError like write_tags, and 400 or 413 for an image
         that is not valid.
         """
-        result = self.write_tags(file_id, {}, cover=image)
-        return CoverResult(item=result.item, previous=result.previous_cover)
+        return self.write_tags(file_id, {}, cover=image)
 
     def _writable(self, file_id: int) -> tuple[dict, Path]:
         """The row and path of a file a write may change; LibraryError if not."""
@@ -1261,7 +1256,6 @@ class Library:
     def editable(fmt: str, aid: str) -> bool:
         return fmt in tagger.EDITABLE_FORMATS and not audiohash.is_fallback(aid)
 
-    # Not called yet: selection by filter in batch editing (#50).
     def select(self, q: str | None = None, genre: str | None = None, folder: str | None = None,
                state: str = "present", artist: str | None = None,
                problem: str | None = None) -> list[dict]:

@@ -1,7 +1,7 @@
 services:
   getsetmix:
     build: ..
-    # or: image: ghcr.io/Fre0Grella/getsetmix:latest
+    # or: image: ghcr.io/fre0grella/getsetmix:latest
     container_name: getsetmix
     restart: unless-stopped
     ports:

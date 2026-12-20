@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"runtime"
+	"slices"
 	"strings"
 	"time"
 
@@ -60,7 +61,8 @@ func detectPC(o Options) pcInfo {
 		info.LocalSupported = true
 		return info
 	}
-	if inst, err := rekordbox.Locate("", ""); err == nil {
+	cfg, cfgErr := config.Load(o.Home)
+	if inst, err := rekordbox.Locate(cfg.RekordboxDir, cfg.RekordboxExe); err == nil {
 		info.install = inst
 		info.Rekordbox = rbInfo{Found: true, Dir: inst.Dir}
 		if db, err := library.OpenReadOnly(inst.DB()); err == nil {
@@ -69,7 +71,7 @@ func detectPC(o Options) pcInfo {
 			db.Close()
 		}
 	}
-	if cfg, err := config.Load(o.Home); err == nil && cfg.Server != nil {
+	if cfgErr == nil && cfg.Server != nil {
 		info.Paired = cfg.Server.URL
 	}
 	return info
@@ -270,13 +272,27 @@ func (w *Wizard) pcStep(ctx context.Context, mode, id string) (string, error) {
 		if err := os.MkdirAll(c.Folder, 0o755); err != nil {
 			return "", err
 		}
-		cfg := config.Config{Folders: []string{c.Folder}, Playlist: c.Playlist}
+		// Setup run again changes what it asked about and keeps the rest.
+		cfg, err := config.Load(o.Home)
+		if err != nil {
+			cfg = config.Config{}
+		}
+		watched := slices.Contains(cfg.Folders, c.Folder)
+		if !watched {
+			cfg.Folders = []string{c.Folder}
+		}
+		cfg.Playlist = c.Playlist
 		if o.DryRunOS {
 			// A test run must never reach the real Rekordbox library.
 			cfg.RekordboxDir = filepath.Join(o.Home, "no-rekordbox")
 		}
 		if mode == "server" && c.Delivery == "download" {
-			cfg.Server = &config.Server{URL: srvURL, Token: token, Folder: c.Folder}
+			if cfg.Server == nil {
+				cfg.Server = &config.Server{}
+			}
+			cfg.Server.URL, cfg.Server.Token, cfg.Server.Folder = srvURL, token, c.Folder
+		} else {
+			cfg.Server = nil
 		}
 		if mode == "local" || c.Here {
 			srv, outbox := "", ""
@@ -290,15 +306,23 @@ func (w *Wizard) pcStep(ctx context.Context, mode, id string) (string, error) {
 		if err := os.MkdirAll(o.Home, 0o755); err != nil {
 			return "", err
 		}
+		// A folder already watched keeps its state: a new baseline would mark
+		// the tracks still waiting for Rekordbox as handled. A state that
+		// cannot be read is replaced.
+		var rep importer.BaselineReport
+		synced, err := ledger.ReadSynced(o.Home)
+		if !watched || err != nil || synced.Baseline.IsZero() {
+			var inst rekordbox.Install
+			if pc.Rekordbox.Found {
+				inst = pc.install
+			}
+			if rep, err = importer.Baseline(o.Home, inst, cfg.Folders, false, time.Now()); err != nil {
+				return "", err
+			}
+		}
+		// After the baseline: when that fails, the next run must not find the
+		// folder in the config and skip it.
 		if err := cfg.Save(o.Home); err != nil {
-			return "", err
-		}
-		var inst rekordbox.Install
-		if pc.Rekordbox.Found {
-			inst = pc.install
-		}
-		rep, err := importer.Baseline(o.Home, inst, cfg.Folders, false, time.Now())
-		if err != nil {
 			return "", err
 		}
 		if cfg.Server != nil {

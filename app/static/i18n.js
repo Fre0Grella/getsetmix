@@ -203,6 +203,8 @@ const SERVER_ERRORS_IT = [
   [/^concurrency must be between (\d+) and (\d+)$/, "I download in parallelo devono essere da $1 a $2"],
   [/^(\w+_days|\d) must be between 0 and (\d+)$/, "$1: i giorni devono essere da 0 a $2"],
   [/^filename_template cannot be empty$/, "Il modello del nome file non può essere vuoto"],
+  [/^library_root cannot be empty$/, "Scegli la cartella della libreria"],
+  [/^library_root cannot be created: .+$/, "Non si può usare questa cartella della libreria: controlla il percorso e che il disco sia collegato"],
 ];
 
 // A server error in the current language (English: as the server wrote it).

@@ -158,7 +158,7 @@ def test_an_svg_kept_as_a_cover_is_never_served_as_svg(api, m, tmp_path):
 @pytest.mark.parametrize("patch", [
     {"output_format": "ogg"}, {"output_format": "MP3"}, {"language": "de"},
     {"concurrency": 0}, {"concurrency": 9}, {"trash_days": -1}, {"trash_days": 3651},
-    {"filename_template": "   "},
+    {"filename_template": "   "}, {"library_root": "  "},
 ])
 def test_a_settings_value_outside_the_allowed_ones_is_refused(api, patch):
     before = api.get("/api/settings").json()
@@ -180,6 +180,22 @@ def test_stored_values_outside_the_allowed_ones_are_coerced_on_load(tmp_path, mo
             ("output_format", "language", "concurrency", "trash_days", "filename_template")} == {
         "output_format": "flac", "language": "en", "concurrency": config.CONCURRENCY_MAX,
         "trash_days": config.DAYS_MAX, "filename_template": "{artist} - {title}"}
+
+
+def test_the_undo_window_for_batch_edits_is_saved(api):
+    assert api.put("/api/settings", json={"edit_history_days": 0}).status_code == 200
+    assert api.get("/api/settings").json()["edit_history_days"] == 0
+
+
+def test_a_link_still_being_read_at_restart_is_marked_fetch_error(tmp_path, monkeypatch):
+    fresh_modules(tmp_path, monkeypatch, "app.link", "app.worker", "app.main")
+    import app.main
+    tid = app.main.db.create_track("https://v/1", status="fetching")
+    with TestClient(app.main.app):  # runs on_startup
+        pass
+    track = app.main.db.get_track(tid)
+    assert track["status"] == "fetch_error"
+    assert "restarted" in track["error"]
 
 
 # ---------------------------------------------------------------------- auth
@@ -255,3 +271,74 @@ def test_the_ui_modules_are_served_as_javascript(api):
         r = api.get(f"/static/{name}")
         assert r.status_code == 200, name
         assert "javascript" in r.headers["content-type"], (name, r.headers["content-type"])
+
+
+def test_a_library_folder_that_cannot_be_created_is_refused_and_not_saved(api, tmp_path):
+    blocker = tmp_path / "file"
+    blocker.write_text("x")
+    before = api.get("/api/settings").json()
+    r = api.put("/api/settings", json={"library_root": str(blocker / "Music")})
+    assert r.status_code == 400
+    assert "library_root" in r.json()["detail"]
+    assert api.get("/api/settings").json() == before
+
+
+def test_the_other_settings_save_while_the_library_folder_is_away(api, tmp_path, monkeypatch):
+    import app.config as config
+    blocker = tmp_path / "file"
+    blocker.write_text("x")
+    away = str(blocker / "Music")
+    monkeypatch.setitem(config.settings.data, "library_root", away)
+    r = api.put("/api/settings", json={"library_root": away, "concurrency": 4})
+    assert r.status_code == 200 and r.json()["concurrency"] == 4
+
+
+def test_ensure_dirs_logs_a_library_folder_it_cannot_create(api, tmp_path, monkeypatch, caplog):
+    import app.config as config
+    blocker = tmp_path / "file"
+    blocker.write_text("x")
+    monkeypatch.setitem(config.settings.data, "library_root", str(blocker / "Music"))
+    config.ensure_dirs()
+    assert "library folder" in caplog.text
+
+
+def test_a_failed_save_leaves_the_old_config_intact(api, monkeypatch):
+    import app.atomic
+    import app.config as config
+    config.settings.save()
+    old = config.settings.path.read_text("utf-8")
+
+    def boom(*a):
+        raise OSError("disk full")
+    monkeypatch.setattr(app.atomic.os, "replace", boom)
+    with pytest.raises(OSError):
+        config.settings.update({"concurrency": 4})
+    assert config.settings.path.read_text("utf-8") == old
+
+
+def test_a_restart_removes_tmp_leftovers_and_covers_no_row_names(tmp_path, monkeypatch):
+    fresh_modules(tmp_path, monkeypatch, "app.link", "app.worker", "app.main")
+    import app.main
+    from app.config import DATA_DIR, ensure_dirs
+    ensure_dirs()
+    (DATA_DIR / "tmp" / "job").mkdir()
+    (DATA_DIR / "tmp" / "job" / "a.part").write_bytes(b"x")
+    (DATA_DIR / "tmp" / "upload-1").write_bytes(b"x")
+    (DATA_DIR / "covers" / "orphan.img").write_bytes(PNG)
+    tid = app.main.db.create_track("https://v/1")
+    kept = DATA_DIR / "covers" / f"{tid}.img"
+    kept.write_bytes(PNG)
+    app.main.db.update_track(tid, cover_path=str(kept))
+    with TestClient(app.main.app):  # runs on_startup
+        pass
+    assert list((DATA_DIR / "tmp").iterdir()) == []
+    assert [f.name for f in (DATA_DIR / "covers").iterdir()] == [kept.name]
+
+
+def test_the_list_holds_every_unfinished_row_and_only_the_newest_finished_ones(api, m, monkeypatch):
+    import app.db
+    monkeypatch.setattr(app.db, "LIST_INGESTED_LIMIT", 2)
+    ids = [m.db.create_track(f"https://v/{i}", status=s, created_at=f"2026-01-0{i}T00:00:00")
+           for i, s in enumerate(["ingested", "staged", "ingested", "error", "ingested"], 1)]
+    got = [t["id"] for t in api.get("/api/tracks").json()["tracks"]]
+    assert got == [ids[4], ids[3], ids[2], ids[1]]

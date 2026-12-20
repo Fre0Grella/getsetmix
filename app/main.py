@@ -151,6 +151,7 @@ class SettingsPatch(BaseModel):
     filename_template: str | None = None
     language: str | None = None
     trash_days: int | None = None
+    edit_history_days: int | None = None
 
 
 class Purge(BaseModel):
@@ -502,8 +503,13 @@ async def put_settings(body: SettingsPatch):
     problem = patch_problem(patch)
     if problem:
         raise HTTPException(400, problem)
+    # The page sends every setting: with the drive unplugged the others still save.
+    if patch.get("library_root", settings["library_root"]) != settings["library_root"]:
+        try:
+            await asyncio.to_thread(Path(patch["library_root"]).mkdir, parents=True, exist_ok=True)
+        except OSError as e:
+            raise HTTPException(400, f"library_root cannot be created: {e}") from e
     settings.update(patch)
-    ensure_dirs()
     return settings.data
 
 
@@ -674,9 +680,19 @@ async def favicon():
 @app.on_event("startup")
 async def on_startup():
     ensure_dirs()
+    # Nothing in tmp outlives a process; a cover no row names is left from a removed download.
+    keep = db.cover_names()
+    for f in [*(DATA_DIR / "tmp").iterdir(), *(f for f in (DATA_DIR / "covers").iterdir() if f.name not in keep)]:
+        if f.is_dir():
+            shutil.rmtree(f, ignore_errors=True)
+        else:
+            with contextlib.suppress(OSError):
+                f.unlink()
     # Recover tracks stuck mid-download from a previous run.
     for t in db.tracks_by_status(*ACTIVE_STATUSES):
         db.update_track(t["id"], status="staged", progress=0)
+    for t in db.tracks_by_status("fetching"):  # its link reader died with the old process
+        db.update_track(t["id"], status="fetch_error", error="GetSetMix restarted while reading the link")
     log.info("GetSetMix ready — library=%s", settings["library_root"])
     for problem in await asyncio.to_thread(ytdl.problems):
         log.warning("%s", problem)

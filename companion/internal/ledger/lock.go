@@ -27,59 +27,90 @@ var (
 	ErrSyncRunning = errors.New("another sync is running")
 )
 
-// A holder that is gone leaves its lock file behind; after these ages the
-// lock is taken over. fetch.lock keeps the limit companions have always
-// used, since an older companion may hold it for a long fetch. sync.lock is
-// new: its holder refreshes it every syncBeat, so a short limit is safe.
-// Variables so tests can shorten them.
+// A holder that is gone leaves its lock file behind; a lock older than
+// lockLimit is taken over. A holder refreshes its file every lockBeat, so a
+// short limit is safe however long it runs. Variables so tests can shorten
+// them.
 var (
-	fetchLockLimit = 2 * time.Hour
-	syncLockLimit  = 5 * time.Minute
-	syncBeat       = time.Minute
-	syncRetry      = 250 * time.Millisecond
+	lockLimit = 5 * time.Minute
+	lockBeat  = time.Minute
+	syncRetry = 250 * time.Millisecond
 )
 
-// take creates the lock file at path, taking over one older than limit.
-// false means another holder has it.
-func take(path string, limit time.Duration) (bool, error) {
+// heldFile is a lock file this process holds.
+type heldFile struct {
+	path string
+	stop chan struct{}
+	once sync.Once
+}
+
+// take creates the lock file at path, taking over an abandoned one, and
+// keeps it fresh until Unlock. nil means another holder has it.
+func take(path string) (*heldFile, error) {
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
-		return false, err
+		return nil, err
 	}
 	for range 2 {
 		f, err := os.OpenFile(path, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o644)
 		if err == nil {
-			return true, f.Close()
+			if err := f.Close(); err != nil {
+				return nil, err
+			}
+			h := &heldFile{path: path, stop: make(chan struct{})}
+			go h.beat(lockBeat)
+			return h, nil
 		}
 		if !errors.Is(err, os.ErrExist) {
-			return false, err
+			return nil, err
 		}
 		info, serr := os.Stat(path)
-		if serr != nil || time.Since(info.ModTime()) <= limit {
+		if serr != nil || time.Since(info.ModTime()) <= lockLimit {
 			break
 		}
 		_ = os.Remove(path) // its holder is gone
 	}
-	return false, nil
+	return nil, nil
+}
+
+func (h *heldFile) beat(every time.Duration) {
+	t := time.NewTicker(every)
+	defer t.Stop()
+	for {
+		select {
+		case <-h.stop:
+			return
+		case now := <-t.C:
+			_ = os.Chtimes(h.path, now, now)
+		}
+	}
+}
+
+// Unlock releases the lock; later calls do nothing.
+func (h *heldFile) Unlock() {
+	h.once.Do(func() {
+		close(h.stop)
+		_ = os.Remove(h.path)
+	})
 }
 
 // FetchLock is fetch.lock, held. Only through it can fetched.json be read
 // for a change and written.
 type FetchLock struct {
-	dir  string
-	once sync.Once
+	*heldFile
+	dir string
 }
 
 // LockFetch takes fetch.lock in dir, or returns ErrFetchRunning at once when
 // another process holds it.
 func LockFetch(dir string) (*FetchLock, error) {
-	ok, err := take(filepath.Join(dir, fetchLockFile), fetchLockLimit)
+	h, err := take(filepath.Join(dir, fetchLockFile))
 	if err != nil {
 		return nil, err
 	}
-	if !ok {
+	if h == nil {
 		return nil, ErrFetchRunning
 	}
-	return &FetchLock{dir: dir}, nil
+	return &FetchLock{heldFile: h, dir: dir}, nil
 }
 
 // Load reads fetched.json, under the lock.
@@ -87,11 +118,6 @@ func (l *FetchLock) Load() (*Fetched, error) { return loadFetched(l.dir) }
 
 // Save writes fetched.json, under the lock.
 func (l *FetchLock) Save(s *Fetched) error { return s.save(l.dir) }
-
-// Unlock releases fetch.lock; later calls do nothing.
-func (l *FetchLock) Unlock() {
-	l.once.Do(func() { _ = os.Remove(filepath.Join(l.dir, fetchLockFile)) })
-}
 
 // ReadFetched is fetched.json as it is now, for a question only (status, or
 // whether a sync has anything to do): no lock, since the file is replaced by
@@ -101,45 +127,27 @@ func ReadFetched(dir string) (*Fetched, error) { return loadFetched(dir) }
 // SyncLock is sync.lock, held: one sync at a time. Only through it can
 // state.json be read for a change and written.
 type SyncLock struct {
-	dir  string
-	stop chan struct{}
-	once sync.Once
+	*heldFile
+	dir string
 }
 
 // LockSync takes sync.lock in dir, waiting up to wait for a sync that holds
-// it to end; then it returns ErrSyncRunning. While held, the lock file is
-// refreshed so it never looks abandoned.
+// it to end; then it returns ErrSyncRunning.
 func LockSync(dir string, wait time.Duration) (*SyncLock, error) {
 	path := filepath.Join(dir, syncLockFile)
 	deadline := time.Now().Add(wait)
 	for {
-		ok, err := take(path, syncLockLimit)
+		h, err := take(path)
 		if err != nil {
 			return nil, err
 		}
-		if ok {
-			break
+		if h != nil {
+			return &SyncLock{heldFile: h, dir: dir}, nil
 		}
 		if !time.Now().Before(deadline) {
 			return nil, ErrSyncRunning
 		}
 		time.Sleep(min(syncRetry, time.Until(deadline)))
-	}
-	l := &SyncLock{dir: dir, stop: make(chan struct{})}
-	go l.beat(path, syncBeat)
-	return l, nil
-}
-
-func (l *SyncLock) beat(path string, every time.Duration) {
-	t := time.NewTicker(every)
-	defer t.Stop()
-	for {
-		select {
-		case <-l.stop:
-			return
-		case now := <-t.C:
-			_ = os.Chtimes(path, now, now)
-		}
 	}
 }
 
@@ -148,14 +156,6 @@ func (l *SyncLock) Load() (*Synced, error) { return loadSynced(l.dir) }
 
 // Save writes state.json, under the lock.
 func (l *SyncLock) Save(s *Synced) error { return s.save(l.dir) }
-
-// Unlock releases sync.lock; later calls do nothing.
-func (l *SyncLock) Unlock() {
-	l.once.Do(func() {
-		close(l.stop)
-		_ = os.Remove(filepath.Join(l.dir, syncLockFile))
-	})
-}
 
 // ReadSynced is state.json as it is now, for a question only (status, a dry
 // run): no lock. Never save what it returns.

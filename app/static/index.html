@@ -96,7 +96,10 @@
 
   <!-- The Library: every audio file under the library root; a row opens its detail sheet. -->
   <main id="libraryView" class="list-wrap lib-wrap">
-    <div id="libUnavailable" class="lib-banner notice hidden" role="status" data-i18n="libUnavailable"></div>
+    <div id="libUnavailable" class="lib-banner notice hidden" role="status">
+      <p data-i18n="libUnavailable"></p>
+      <button id="libReallyGone" type="button" class="btn-pill" data-i18n="libReallyGone"></button>
+    </div>
     <div id="libProgress" class="lib-progress hidden" role="status">
       <span id="libProgressText" class="batch-label"></span>
       <div class="batch-track"><div id="libProgressFill" class="batch-fill"></div></div>

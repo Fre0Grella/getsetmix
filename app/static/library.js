@@ -17,6 +17,10 @@ Object.assign(STR.en, {
   libCount: (n) => plural(n, "1 track", "{n} tracks"),
   libIndexing: (d, t) => `Indexing the library: ${num(d)} of ${num(t)} files`,
   libUnavailable: "The library folder can't be read right now: a drive may be unplugged or a network share may have dropped. Nothing is marked as removed until it is back.",
+  libReallyGone: "I removed these files",
+  libReallyGoneAsk: "Did you remove many files from the library folder yourself? They leave the Library now, and their entries are dropped after 24 hours. If a drive is only unplugged, cancel and connect it again.",
+  libReallyGoneYes: "Yes, they are gone",
+  libRescanBusy: "The library is being read right now. Try again in a moment.",
   libEmptyTitle: "No tracks in the library yet",
   libEmptyHint: "Audio files in the library folder show up here, and so does every download.",
   libNoMatch: "No track matches",
@@ -81,6 +85,10 @@ Object.assign(STR.it, {
   libCount: (n) => plural(n, "1 brano", "{n} brani"),
   libIndexing: (d, t) => `Indicizzazione della libreria: ${num(d)} file su ${num(t)}`,
   libUnavailable: "La cartella della libreria ora non è leggibile: forse un disco è scollegato o una condivisione di rete è caduta. Nulla viene segnato come rimosso finché non torna.",
+  libReallyGone: "Ho tolto io questi file",
+  libReallyGoneAsk: "Hai tolto tu molti file dalla cartella della libreria? Spariscono ora dalla Libreria e le loro voci vengono eliminate dopo 24 ore. Se un disco è solo scollegato, annulla e ricollegalo.",
+  libReallyGoneYes: "Sì, li ho tolti",
+  libRescanBusy: "La libreria è in lettura proprio ora. Riprova tra un momento.",
   libEmptyTitle: "Ancora nessun brano nella libreria",
   libEmptyHint: "Qui compaiono i file audio della cartella della libreria, e ogni download.",
   libNoMatch: "Nessun brano corrisponde",
@@ -952,7 +960,6 @@ export function selection() {
   return { all: Sel.all, ids: [...Sel.ids], count: Sel.all ? Lib.total : Sel.ids.size,
     filter: libFilter() };
 }
-export const selectedIds = () => [...Sel.ids];
 
 // The filter of the list as GET /api/library takes it.
 function libFilter() {
@@ -1233,6 +1240,18 @@ $("#libEmptyTrash").addEventListener("click", async () => {
   Lib.trashCount = 0;
   libLoad();
   libFacets();
+  libStatus();
+});
+
+// The way out of the banner when the files did not just go offline.
+$("#libReallyGone").addEventListener("click", async () => {
+  if (!(await askConfirm(T.libReallyGoneAsk, T.libReallyGoneYes, T.cancel, { danger: true }))) return;
+  try {
+    const res = await api("/api/library/rescan?accept_missing=true", { method: "POST" });
+    if (!res.started) toastError(T.libRescanBusy);
+  } catch (e) {
+    toastError(e.message);
+  }
   libStatus();
 });
 

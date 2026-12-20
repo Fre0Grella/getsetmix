@@ -175,7 +175,7 @@ All under `/api/library`, behind the same auth as the rest of `/api`.
 | `GET /api/library` | list: search, filter, sort, paging |
 | `GET /api/library/facets` | genres and folders with counts |
 | `GET /api/library/status` | current `rev`, counts per state, last reconcile, `unavailable` flag |
-| `POST /api/library/rescan` | reconcile now |
+| `POST /api/library/rescan` | reconcile now; `?accept_missing=true` lets that pass go over the guard (4.1) |
 | `GET /api/library/{id}` | one file, all fields |
 | `PATCH /api/library/{id}` | edit tags |
 | `POST /api/library/{id}/cover` | replace the embedded cover (upload, or `{"url": …}`) |
@@ -474,7 +474,10 @@ the library is the number of `present` rows before the pass. While the guard
 is tripped nothing moves from `missing` to `gone` either. An unmounted
 volume or a network share that dropped must never look like a mass delete.
 The Library view shows a banner, and the next pass that does not trip the
-guard clears it.
+guard clears it. After a real mass delete no pass would: the banner's button
+"I removed these files" asks, then runs one pass without the guard
+(`POST /api/library/rescan?accept_missing=true`). A library folder that is
+not there trips the guard even then, however few files it held.
 
 **The date a track was added.** A downloaded track is dated when the worker
 places it. A file the index finds later is dated when it is first seen. The
@@ -883,7 +886,7 @@ a dialog with the count. No confirmation phrase: a delete is recoverable for
 - The list item gains `content_rev`, the `rev` of the last change of the
   file's bytes. A tag or cover write sets it to the write's `rev`.
 - `library.write_cover(file_id, image)` takes `(bytes, mime)` or `None` (remove)
-  and returns `CoverResult(item, previous)`; `previous` is the image the file
+  and returns a `WriteResult`; its `previous_cover` is the image the file
   had, as `(bytes, mime)`, or `None`. The mime type is replaced by what the bytes
   are. It uses the tag write's atomic copy and rename, its owner-keeping, its
   lock and its errors; the picture written is the only one in the file, as a
@@ -1504,11 +1507,10 @@ and the existing tests pass unchanged in what they assert.
    **Built:** `internal/ledger` holds `Fetched` (`fetched.json`) and
    `Synced` (`state.json`). Either file can be saved only through its held
    lock (`FetchLock`, `SyncLock`); `ReadFetched` and `ReadSynced` are the
-   snapshots for questions. `fetch.lock` behaves as before: refused at
-   once, taken over after two hours, since an older companion may hold it.
-   `sync.lock` is waited for up to 30 seconds; its holder refreshes it
-   every minute, so a sync that died blocks the next one for at most five
-   minutes, not hours. A skipped sync returns `ErrSyncRunning`: the
+   snapshots for questions. `fetch.lock` is refused at once; `sync.lock` is
+   waited for up to 30 seconds. The holder of either refreshes it every
+   minute, so a fetch or a sync that died blocks the next one for at most
+   five minutes, not hours. A skipped sync returns `ErrSyncRunning`: the
    launcher still starts Rekordbox, a fetch logs it, the watcher tries
    again. A dry run takes no lock. One sync reads `fetched.json` once (and
    again only under `fetch.lock`), so it no longer sees two versions.

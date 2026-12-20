@@ -121,3 +121,27 @@ def test_empty_trash_uses_the_app_dialog_and_never_the_browsers(open_tab, server
     expect(row(tab, "Midnight Drive")).to_have_count(0)
     assert server.items("trashed") == []
     assert tab.dialogs == [], f"the browser's own dialog appeared: {tab.dialogs}"
+
+
+def test_a_real_mass_delete_is_accepted_from_the_banner(open_tab, server):
+    names = [f"bulk {i}.mp3" for i in range(12)]
+    for seed, name in enumerate(names, start=100):
+        server.music.mp3(name, seed=seed)
+    server.http.post("/api/library/rescan")
+    server.wait_for_index(16)
+    for name in names:
+        server.music.remove(name)
+    tab = open_tab("/#library")  # opening the view reads the folder again
+    banner = tab.page.locator("#libUnavailable")
+    expect(banner).to_be_visible()
+
+    tab.page.locator("#libReallyGone").click()
+    tab.page.locator("#confirmNo").click()
+    expect(banner).to_be_visible()
+    assert len(server.items()) == 16  # Cancel removed nothing
+
+    tab.page.locator("#libReallyGone").click()
+    tab.page.locator("#confirmYes").click()
+    expect(banner).to_be_hidden()
+    assert len(server.items()) == 4
+    assert tab.errors == []

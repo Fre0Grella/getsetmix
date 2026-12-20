@@ -23,6 +23,7 @@ CATALOGUE_IDS = [
     "case.title", "genre.map", "year.extract",
 ]
 IDS = [c["id"] for c in CASES]
+CATALOGUE = {r["id"]: r for r in rules.catalogue()["rules"]}
 
 
 def run_case(case, fields=None):
@@ -83,7 +84,7 @@ def test_leaves_other_fields_alone(case):
     out = run_case(case, given).fields
     assert set(out) == set(given)
     # 2. a field outside the step's scope is never changed, whatever the rule does
-    scope = case.get("scope") or [f for f in given if f in rules.allowed_fields(case["rule"])]
+    scope = case.get("scope") or [f for f in given if f in CATALOGUE[case["rule"]]["allowed_fields"]]
     for field, decoy in decoys.items():
         if field in given:
             continue
@@ -113,12 +114,12 @@ def test_no_rule_empties_title_or_artist_on_nasty_input(rule):
         for fields in ({"title": text, "artist": "Nova", "year": None, "album": "", "genre": ""},
                        {"title": "Night Drive", "artist": text, "year": None, "album": "", "genre": ""},
                        {"title": text, "artist": "", "year": None, "album": "", "genre": ""}):
-            out = rules.run_rule(rule, dict(fields), scope=list(rules.allowed_fields(rule))).fields
+            out = rules.run_rule(rule, dict(fields), scope=list(CATALOGUE[rule]["allowed_fields"])).fields
             for field in ("title", "artist"):
                 if fields[field].strip():
                     assert out[field].strip(), (rule, field, fields)
             # and the rule is idempotent on all of it
-            again = rules.run_rule(rule, dict(out), scope=list(rules.allowed_fields(rule))).fields
+            again = rules.run_rule(rule, dict(out), scope=list(CATALOGUE[rule]["allowed_fields"])).fields
             assert again == out, (rule, fields)
 
 
@@ -133,7 +134,7 @@ UNICODE = [
 def test_unicode_passes_through_whole(rule):
     for text in UNICODE:
         fields = {"title": text, "artist": text, "album": text, "genre": "", "year": None}
-        out = rules.run_rule(rule, dict(fields), scope=list(rules.allowed_fields(rule))).fields
+        out = rules.run_rule(rule, dict(fields), scope=list(CATALOGUE[rule]["allowed_fields"])).fields
         assert out["title"] == text and out["artist"] == text and out["album"] == text, (rule, text)
 
 
@@ -412,7 +413,6 @@ def test_catalogue_shape():
     for rule in cat["rules"]:
         for key in ("name", "description"):
             assert rule[key]["en"] and rule[key]["it"], (rule["id"], key)
-        assert rule["fields"] == list(rules.default_fields(rule["id"]))
         assert isinstance(rule["cross_field"], bool)
         assert rule["examples"], rule["id"]
         for p in rule["params"]:
@@ -437,7 +437,7 @@ def test_catalogue_shape():
 
 
 def test_default_fields_match_the_design_table():
-    assert {r: list(rules.default_fields(r)) for r in CATALOGUE_IDS} == {
+    assert {r: CATALOGUE[r]["fields"] for r in CATALOGUE_IDS} == {
         "trim": ["title", "artist", "album", "genre"],
         "promo.remove": ["title"],
         "url.remove": ["title", "artist", "album"],

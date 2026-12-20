@@ -132,9 +132,11 @@ func (c *Client) List(ctx context.Context) (track.Listing, error) {
 	return l, err
 }
 
-// download fetches f into dest through dest.part. With checkID, the audio id
-// of the download must be f's before it replaces anything.
-func (c *Client) download(ctx context.Context, f track.File, dest string, checkID bool) error {
+// download fetches f into dest through dest.part. With refresh, dest is the
+// track's older copy: the audio id of the download must be f's before it
+// replaces it. Without, a file already at dest is another one: it goes to
+// the recycle bin once the download is whole, or stays if that fails.
+func (c *Client) download(ctx context.Context, f track.File, dest string, refresh bool) error {
 	resp, err := c.get(ctx, "/api/link/file", url.Values{"path": {f.Path}})
 	if err != nil {
 		return err
@@ -155,7 +157,7 @@ func (c *Client) download(ctx context.Context, f track.File, dest string, checkI
 	if err == nil && f.Size > 0 && n != f.Size {
 		err = fmt.Errorf("got %d of %d bytes", n, f.Size)
 	}
-	if err == nil && checkID && f.ID != "" {
+	if err == nil && refresh && f.ID != "" {
 		var got string
 		if got, err = audio.IDAs(part, dest); err == nil && got != f.ID {
 			err = fmt.Errorf("the download's audio id is %s, not %s", got, f.ID)
@@ -168,6 +170,12 @@ func (c *Client) download(ctx context.Context, f track.File, dest string, checkI
 	if f.MTime > 0 {
 		t := time.Unix(f.MTime, 0)
 		_ = os.Chtimes(part, t, t)
+	}
+	if _, err := os.Stat(dest); err == nil && !refresh {
+		if err := c.recycle(dest); err != nil {
+			os.Remove(part)
+			return err
+		}
 	}
 	return os.Rename(part, dest)
 }
@@ -220,11 +228,12 @@ func (c *Client) Run(ctx context.Context, state *ledger.Fetched, now func() time
 //
 // Get: a track this computer has not fetched before, downloaded unless a
 // file of its size is in place already (copied by hand, or a first run over
-// an old library). Refresh: a track that changed on the server
-// (docs/design/library.md, 4.6); the newer copy is downloaded, checked
-// against the audio id, and renamed over the local file, and the tags this
-// computer saw before stay in the state, so the importer can tell which
-// fields changed on the server. Keep: a newer copy of a track deleted here,
+// an old library); a file of another size is the DJ's own and goes to the
+// recycle bin before the download takes its place. Refresh: a track that
+// changed on the server (docs/design/library.md, 4.6); the newer copy is
+// downloaded, checked against the audio id, and renamed over the local file,
+// and the tags this computer saw before stay in the state, so the importer
+// can tell which fields changed on the server. Keep: a newer copy of a track deleted here,
 // which is not fetched again.
 func (c *Client) do(ctx context.Context, step ledger.Step, state *ledger.Fetched, now func() time.Time,
 	rep *Report) error {
