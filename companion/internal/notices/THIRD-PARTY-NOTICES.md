@@ -66,6 +66,9 @@ Setup and the companion are one Go module (`companion/go.mod`). Each library bel
 | golang.org/x/sys | OS calls | BSD-3-Clause | Copyright 2009 The Go Authors | https://github.com/golang/sys |
 | golang.org/x/text | Text handling | BSD-3-Clause | Copyright 2009 The Go Authors | https://github.com/golang/text |
 | rsc.io/qr | QR codes for pairing | BSD-3-Clause | Copyright (c) 2009 The Go Authors | https://github.com/rsc/qr |
+| go-webview2 (jchv) | The GetSetMix window on Windows | MIT | Copyright (c) 2020 John Chadwick; some portions Copyright (c) 2017 Serge Zaitsev | https://github.com/jchv/go-webview2 |
+| go-winloader (jchv) | Loads the WebView2 loader for go-webview2 | ISC | Copyright (c) 2021, John Chadwick | https://github.com/jchv/go-winloader |
+| webview_go | The GetSetMix window on macOS | MIT | Copyright (c) 2017 Serge Zaitsev; Copyright (c) 2020 webview | https://github.com/webview/webview_go |
 
 The Go standard library (BSD-3-Clause, Copyright The Go Authors, https://go.dev/LICENSE) is compiled in as well.
 

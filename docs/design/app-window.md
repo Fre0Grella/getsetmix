@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| **Status** | approved by the maintainer on 2026-12-20; prototype done on Windows (section 6) |
+| **Status** | implemented on 2026-12-20 (`companion/internal/appwindow`); macOS still to be tried by hand (section 6) |
 | **Replaces** | the landing view of [set-requests 3.2](set-requests.md#32-the-landing-view), and `run_local.py --window` |
 | **Depends on** | the companion and Setup |
 
@@ -81,10 +81,12 @@ Python and the page talks to it over HTTP, as the phone does to the server.
   the same page says "Starting…" and the local page follows.
 - The server's address comes from `companion.json`.
 - A second click on the shortcut brings the open window to the front.
-- Links to other sites open in the default browser.
-- Only the choice page can call the companion: its one function is removed
-  before the window opens another page, so the server's page cannot reach
-  the companion.
+- Links that open a new tab (the footer's, a track's source) open a second
+  web view window: `jchv/go-webview2` has no hook to send them to the
+  default browser.
+- The choice page calls the companion through one function, `gsm`. The
+  library cannot remove it, so every page has it; it does nothing once
+  the choice is made, so the server's page cannot reach the companion.
 - The web view keeps its data in the companion's folder, so a login to the
   server lasts.
 
@@ -149,12 +151,11 @@ program) answered the first one:
 Still open:
 
 2. **Basic Auth.** A server may ask for a name and password in the
-   browser's own dialog. WebView2 shows its own dialog when nobody handles
-   the request; a check program is ready for the maintainer to try. macOS
-   is not tried yet: if WKWebView shows nothing, the companion opens such a
-   server in the default browser.
-3. **Picking a file** (a cover upload): the same check program tries it on
-   Windows; macOS is not tried yet.
+   browser's own dialog. On Windows WebView2 shows its own: tried by the
+   maintainer. macOS is not tried yet: if WKWebView shows nothing, the
+   companion opens such a server in the default browser.
+3. **Picking a file** (a cover upload): works on Windows, tried by the
+   maintainer; macOS is not tried yet.
 
 Questions 2 and 3 on macOS are checked by hand in step 3, which cannot be
 released without them.
@@ -183,7 +184,8 @@ released without them.
 | 3 | `gsm-companion app`, the engine's life, the shortcut | |
 | 4 | Remove the landing view and `--window` | |
 
-Steps 2 to 4 are one pull request each, released together: the new shortcut
-needs the new app. With step 3, two decisions go into the
+Step 2 is one pull request; steps 3 and 4 are one more. Every merge to
+`main` is released, and step 3 alone would ask twice: in the window, then
+on the old landing view. With step 3, two decisions go into the
 [log](../architecture.md#9-decision-log): the companion owns the window, and
 it uses the system's web view.

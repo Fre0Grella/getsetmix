@@ -33,7 +33,6 @@ type pcInfo struct {
 	LocalSupported bool   `json:"localSupported"` // a GetSetMix app build exists for this OS
 	Paired         string `json:"paired,omitempty"`
 
-	AppExe  string            `json:"-"`
 	install rekordbox.Install // when Rekordbox.Found
 }
 
@@ -53,7 +52,6 @@ func detectPC(o Options) pcInfo {
 		LocalSupported: appAssets[platform()] != "",
 	}
 	info.Name, _ = os.Hostname()
-	info.AppExe = filepath.Join(programsDir(o), "app", appFile())
 	if o.Demo {
 		info.Name = "STUDIO-PC"
 		info.MusicDefault = `C:\Users\dj\Music\GetSetMix`
@@ -295,11 +293,11 @@ func (w *Wizard) pcStep(ctx context.Context, mode, id string) (string, error) {
 			cfg.Server = nil
 		}
 		if mode == "local" || c.Here {
-			srv, outbox := "", ""
+			outbox := ""
 			if c.Here {
-				srv, outbox = srvURL, filepath.Join(o.Home, ledger.OutboxDir)
+				outbox = filepath.Join(o.Home, ledger.OutboxDir)
 			}
-			if err := writeAppSettings(appDataDir(o), c.Folder, srv, outbox); err != nil {
+			if err := writeAppSettings(appDataDir(o), c.Folder, outbox); err != nil {
 				return "", err
 			}
 		}
@@ -345,7 +343,7 @@ func (w *Wizard) pcStep(ctx context.Context, mode, id string) (string, error) {
 		}
 		if id == "shortcuts" {
 			icns := filepath.Join(filepath.Dir(o.Exe), "..", "Resources", "GetSetMix.icns")
-			if _, err := install.InstallApp(pc.AppExe, icns); err != nil {
+			if _, err := install.InstallApp(exe, icns); err != nil {
 				return "", err
 			}
 		}
@@ -461,17 +459,15 @@ func (w *Wizard) fetchApp(ctx context.Context, dir string) error {
 
 var semver = regexp.MustCompile(`^\d+\.\d+\.\d+$`)
 
-// writeAppSettings points the local app's library at folder and, with a
-// server, at that server and the companion's outbox ("" for none), keeping
-// any other settings it has.
-func writeAppSettings(dir, folder, serverURL, outbox string) error {
+// writeAppSettings points the local app's library at folder and at the
+// companion's outbox ("" for none), keeping any other settings it has.
+func writeAppSettings(dir, folder, outbox string) error {
 	path := filepath.Join(dir, "config.json")
 	settings := map[string]any{}
 	if data, err := os.ReadFile(path); err == nil {
 		_ = json.Unmarshal(data, &settings)
 	}
 	settings["library_root"] = folder
-	settings["server_url"] = serverURL
 	settings["outbox"] = outbox
 	data, err := json.MarshalIndent(settings, "", "  ")
 	if err != nil {
@@ -483,10 +479,15 @@ func writeAppSettings(dir, folder, serverURL, outbox string) error {
 	return os.WriteFile(path, append(data, '\n'), 0o644)
 }
 
-// launchApp starts the local app's window. The app's console stays hidden:
-// closing the window ends it.
-func launchApp(exe string) error {
-	cmd := exec.Command(exe, "--window")
-	hideWindow(cmd)
+// launchApp opens the GetSetMix window through the placed companion, which
+// starts the local app itself. noConsole is for a console build; the
+// windowless one needs nothing.
+func (w *Wizard) launchApp() error {
+	exe, err := w.placeCompanion(programsDir(w.opts))
+	if err != nil {
+		return err
+	}
+	cmd := exec.Command(exe, "app")
+	noConsole(cmd)
 	return cmd.Start()
 }

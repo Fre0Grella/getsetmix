@@ -40,13 +40,13 @@ func shortcutPaths(name string) []string {
 	}
 }
 
-// InstallApp creates the "GetSetMix" shortcuts that open the local app
-// window (`exe --window`). Its console starts minimised: closing the window
-// ends it.
+// InstallApp creates the "GetSetMix" shortcuts that open the app window
+// (`gsm-companionw app`; exe is the companion, as for Install).
 func InstallApp(exe, _ string) (Result, error) {
 	var res Result
+	target, _ := guiExe(exe)
 	for _, lnk := range shortcutPaths(AppName) {
-		if err := makeShortcut(lnk, exe, "--window", exe, "GetSetMix", true); err != nil {
+		if err := makeShortcut(lnk, target, "app", target, "GetSetMix", false); err != nil {
 			return res, fmt.Errorf("creating %s: %w", lnk, err)
 		}
 		res.Created = append(res.Created, lnk)
